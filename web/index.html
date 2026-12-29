@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>loopgate — FP32 WebGPU Looped Transformer Circuit Lab</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div class="brand-text">
+        <h1>loopgate</h1>
+        <p>8,352-weight analytic looped transformer running digital logic in pure FP32</p>
+      </div>
+    </div>
+
+    <div class="telemetry-bar" role="status" aria-label="Live runtime telemetry">
+      <div class="tel-item">
+        <span class="tel-label">Weights</span>
+        <span class="tel-value mono" id="tel-params">8,352 / 33 KB</span>
+      </div>
+      <div class="tel-item">
+        <span class="tel-label">Backend</span>
+        <span class="tel-value mono badge" id="tel-backend">Init…</span>
+      </div>
+      <div class="tel-item">
+        <span class="tel-label">Loop Step</span>
+        <span class="tel-value mono" id="tel-step">t = 0 / 0</span>
+      </div>
+      <div class="tel-item">
+        <span class="tel-label">Compute</span>
+        <span class="tel-value mono" id="tel-time">— ms</span>
+      </div>
+      <div class="tel-item">
+        <span class="tel-label">Oracle</span>
+        <span class="tel-value mono badge badge-ok" id="tel-oracle">Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="control-rail">
+      <!-- Circuit & Inputs -->
+      <section class="panel" aria-labelledby="circuit-heading">
+        <div class="panel-header">
+          <h2 id="circuit-heading">Circuit &amp; Inputs</h2>
+          <span class="panel-meta mono" id="circuit-meta">—</span>
+        </div>
+
+        <div class="segmented" id="circuit-selector" role="tablist" aria-label="Select circuit">
+          <button type="button" class="seg-btn active" data-circuit="adder_4bit" role="tab" aria-selected="true">4-bit Adder</button>
+          <button type="button" class="seg-btn" data-circuit="alu_4bit" role="tab" aria-selected="false">4-bit ALU</button>
+          <button type="button" class="seg-btn" data-circuit="shift_register_4bit" role="tab" aria-selected="false">Shift Reg</button>
+        </div>
+
+        <div class="preset-row" id="preset-row" aria-label="Golden trace presets"></div>
+
+        <div class="inputs-grid" id="input-controls"></div>
+
+        <div class="clock-controls hidden" id="clock-controls">
+          <div class="clock-actions">
+            <button type="button" class="btn btn-amber" id="btn-clock-pulse">Clock Pulse (clk=1)</button>
+            <button type="button" class="btn" id="btn-settle-tick">Settle (clk=0)</button>
+            <button type="button" class="btn" id="btn-sr-reset">Reset</button>
+          </div>
+          <button type="button" class="btn btn-full btn-subtle" id="btn-sr-golden">Replay Golden Stream [1,0,1,1,0,1]</button>
+          <p class="clock-note" id="clock-status">clk_pulse = 0 (DFFs hold state)</p>
+        </div>
+
+        <div class="output-bus" id="output-bus" aria-label="Decoded circuit outputs"></div>
+      </section>
+
+      <!-- Loop Playback -->
+      <section class="panel" aria-labelledby="playback-heading">
+        <div class="panel-header">
+          <h2 id="playback-heading">Loop Scrubber</h2>
+          <span class="panel-meta mono" id="playback-phase">combinational</span>
+        </div>
+
+        <div class="scrubber-row">
+          <input type="range" id="step-slider" min="0" max="9" step="1" value="0" aria-label="Loop iteration step">
+          <span class="mono scrubber-val" id="step-slider-val">0 / 9</span>
+        </div>
+
+        <div class="playback-buttons">
+          <button type="button" class="btn" id="btn-step-reset" title="Reset to t=0">Reset</button>
+          <button type="button" class="btn" id="btn-step-prev" title="Previous loop step">Step -</button>
+          <button type="button" class="btn btn-primary" id="btn-play" title="Play or pause loop wave">Play</button>
+          <button type="button" class="btn" id="btn-step-next" title="Next loop step">Step +</button>
+        </div>
+
+        <div class="mini-stats">
+          <div class="mini-stat">
+            <span class="mini-label">Transitions</span>
+            <span class="mono" id="step-delta">0 gates</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">Max |scratch|</span>
+            <span class="mono" id="step-scratch">0.0000</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Precision & Noise-Collapse Lab -->
+      <section class="panel" aria-labelledby="noise-heading">
+        <div class="panel-header">
+          <h2 id="noise-heading">Precision &amp; Noise Lab</h2>
+          <button type="button" class="link-btn mono" id="noise-reseed" title="Regenerate deterministic noise seed">seed <span id="noise-seed-val">1337</span></button>
+        </div>
+
+        <label class="slider-label" for="noise-sigma">
+          <span>Gaussian Weight Noise (&sigma;)</span>
+          <span class="mono" id="noise-sigma-val">0.000</span>
+        </label>
+        <input type="range" id="noise-sigma" min="0" max="0.05" step="0.001" value="0" aria-label="Gaussian weight noise standard deviation">
+
+        <div class="chip-row" aria-label="Noise presets">
+          <button type="button" class="chip active" data-sigma="0">0.000</button>
+          <button type="button" class="chip" data-sigma="0.015">0.015</button>
+          <button type="button" class="chip" data-sigma="0.03">0.030</button>
+          <button type="button" class="chip" data-sigma="0.05">0.050</button>
+        </div>
+
+        <label class="toggle-row" for="fp16-toggle">
+          <input type="checkbox" id="fp16-toggle">
+          <span class="toggle-copy">
+            <strong>Simulate FP16 Rounding</strong>
+            <small>In-shader binary16 quantization via pure-f32 <code>pack2x16float</code></small>
+          </span>
+        </label>
+
+        <div class="margin-card">
+          <div class="margin-head">
+            <span>Worst-case &tau;(z) Snapping Margin</span>
+            <span class="mono strong" id="margin-value">+1.500</span>
+          </div>
+          <div class="margin-track" role="meter" aria-label="tau(z) snapping margin" aria-valuemin="-1.5" aria-valuemax="2.0" aria-valuenow="1.5" id="margin-meter">
+            <div class="margin-zero-line" style="left: 42.86%;" title="Collapse threshold (0.00)"></div>
+            <div class="margin-fill" id="margin-bar-fill"></div>
+          </div>
+          <div class="margin-axis mono">
+            <span>-1.5</span>
+            <span>0.0 collapse</span>
+            <span>+1.5 nom.</span>
+          </div>
+        </div>
+
+        <div class="mismatch-banner ok" id="mismatch-banner" role="status">
+          Exact match against digital logic oracle (0 / 0 mismatched gates)
+        </div>
+      </section>
+    </aside>
+
+    <section class="canvas-stage" aria-label="Interactive circuit activation graph">
+      <div class="stage-header">
+        <div class="stage-title">
+          <h2 id="stage-circuit-name">4-bit Ripple-Carry Adder</h2>
+          <p id="stage-subtitle">Hover or click any gate node to inspect its 7-bit bipolar address and live attention routing arcs.</p>
+        </div>
+
+        <div class="stage-actions">
+          <div class="backend-switch hidden" id="backend-switch" aria-label="Compute backend switch">
+            <button type="button" class="mini-seg active" data-backend="webgpu">WebGPU</button>
+            <button type="button" class="mini-seg" data-backend="js">JS Ref</button>
+          </div>
+          <span class="fallback-note" id="fallback-note"></span>
+        </div>
+      </div>
+
+      <div class="legend-row" aria-label="Visualization legend">
+        <span class="legend-item"><i class="swatch swatch-low"></i>val = 0</span>
+        <span class="legend-item"><i class="swatch swatch-drift"></i>analog drift (0.2–0.8)</span>
+        <span class="legend-item"><i class="swatch swatch-high"></i>val = 1</span>
+        <span class="legend-item"><i class="line-swatch line-h1"></i>Head 1 (fanin_a)</span>
+        <span class="legend-item"><i class="line-swatch line-h2"></i>Head 2 (fanin_b)</span>
+        <span class="legend-item"><i class="ring-swatch ring-wave"></i>wave pulse</span>
+        <span class="legend-item"><i class="ring-swatch ring-err"></i>oracle mismatch</span>
+      </div>
+
+      <div class="canvas-shell" id="circuit-canvas">
+        <svg id="circuit-svg" viewBox="0 0 1160 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Gate-level circuit diagram">
+          <defs>
+            <marker id="arrow-h1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#C2410C"></path>
+            </marker>
+            <marker id="arrow-h2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0F766E"></path>
+            </marker>
+          </defs>
+          <g id="layer-clock"></g>
+          <g id="layer-wires"></g>
+          <g id="layer-attn"></g>
+          <g id="layer-nodes"></g>
+        </svg>
+        <div class="loading-overlay" id="loading-overlay">Loading 8,352 FP32 weights &amp; golden traces…</div>
+      </div>
+
+      <footer class="inspector" id="node-inspector" aria-live="polite">
+        <div class="inspector-empty" id="inspector-empty">
+          Hover or click a gate node to inspect live channel values, <code>&tau;(z)</code> margin, and Head 1 / Head 2 softmax routing.
+        </div>
+        <div class="inspector-grid hidden" id="inspector-detail">
+          <div class="insp-cell insp-id">
+            <span class="insp-label">Gate</span>
+            <strong class="mono" id="insp-name">—</strong>
+            <span class="mono muted" id="insp-type-id">—</span>
+          </div>
+          <div class="insp-cell">
+            <span class="insp-label">7-bit Bipolar Address</span>
+            <span class="mono" id="insp-addr">—</span>
+          </div>
+          <div class="insp-cell">
+            <span class="insp-label">Activation vs Oracle</span>
+            <span class="mono" id="insp-val">—</span>
+          </div>
+          <div class="insp-cell">
+            <span class="insp-label">Scratch (a, b)</span>
+            <span class="mono" id="insp-scratch">—</span>
+          </div>
+          <div class="insp-cell">
+            <span class="insp-label">Node &tau;(z) Margin</span>
+            <span class="mono" id="insp-margin">—</span>
+          </div>
+          <div class="insp-cell insp-attn">
+            <span class="insp-label">Attention Routing (t &rarr; t+1)</span>
+            <span class="mono" id="insp-attn-top">—</span>
+          </div>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
