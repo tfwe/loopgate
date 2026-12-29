@@ -1,0 +1,298 @@
+{
+  "format_version": 1,
+  "dtype": "float32",
+  "endianness": "little",
+  "dims": {
+    "d_in": 40,
+    "d_model": 40,
+    "n_heads": 2,
+    "d_head": 8,
+    "d_attn": 16,
+    "d_ff": 32,
+    "d_out": 40,
+    "addr_bits": 7,
+    "max_nodes": 128
+  },
+  "attn_scale": 10.0,
+  "param_count": 8352,
+  "param_budget": 20000,
+  "byte_size": 33408,
+  "is_identity_embed": true,
+  "is_identity_out": true,
+  "channel_map": {
+    "self_id": [
+      0,
+      7
+    ],
+    "fanin_a_id": [
+      7,
+      14
+    ],
+    "fanin_b_id": [
+      14,
+      21
+    ],
+    "gate_type": [
+      21,
+      31
+    ],
+    "gate_type_channels": {
+      "INPUT": 21,
+      "CONST0": 22,
+      "CONST1": 23,
+      "NOT": 24,
+      "AND": 25,
+      "OR": 26,
+      "NAND": 27,
+      "NOR": 28,
+      "XOR": 29,
+      "DFF": 30
+    },
+    "val": 31,
+    "scratch_a": 32,
+    "scratch_b": 33,
+    "clk_pulse": 34,
+    "pad": [
+      35,
+      40
+    ]
+  },
+  "tensor_order": [
+    "w_embed",
+    "w_q",
+    "w_k",
+    "w_v",
+    "w_o",
+    "w1",
+    "b1",
+    "w2",
+    "w_out"
+  ],
+  "tensors": [
+    {
+      "name": "w_embed",
+      "shape": [
+        40,
+        40
+      ],
+      "dtype": "float32",
+      "numel": 1600,
+      "float_offset": 0,
+      "byte_offset": 0,
+      "byte_length": 6400
+    },
+    {
+      "name": "w_q",
+      "shape": [
+        16,
+        40
+      ],
+      "dtype": "float32",
+      "numel": 640,
+      "float_offset": 1600,
+      "byte_offset": 6400,
+      "byte_length": 2560
+    },
+    {
+      "name": "w_k",
+      "shape": [
+        16,
+        40
+      ],
+      "dtype": "float32",
+      "numel": 640,
+      "float_offset": 2240,
+      "byte_offset": 8960,
+      "byte_length": 2560
+    },
+    {
+      "name": "w_v",
+      "shape": [
+        16,
+        40
+      ],
+      "dtype": "float32",
+      "numel": 640,
+      "float_offset": 2880,
+      "byte_offset": 11520,
+      "byte_length": 2560
+    },
+    {
+      "name": "w_o",
+      "shape": [
+        40,
+        16
+      ],
+      "dtype": "float32",
+      "numel": 640,
+      "float_offset": 3520,
+      "byte_offset": 14080,
+      "byte_length": 2560
+    },
+    {
+      "name": "w1",
+      "shape": [
+        32,
+        40
+      ],
+      "dtype": "float32",
+      "numel": 1280,
+      "float_offset": 4160,
+      "byte_offset": 16640,
+      "byte_length": 5120
+    },
+    {
+      "name": "b1",
+      "shape": [
+        32
+      ],
+      "dtype": "float32",
+      "numel": 32,
+      "float_offset": 5440,
+      "byte_offset": 21760,
+      "byte_length": 128
+    },
+    {
+      "name": "w2",
+      "shape": [
+        40,
+        32
+      ],
+      "dtype": "float32",
+      "numel": 1280,
+      "float_offset": 5472,
+      "byte_offset": 21888,
+      "byte_length": 5120
+    },
+    {
+      "name": "w_out",
+      "shape": [
+        40,
+        40
+      ],
+      "dtype": "float32",
+      "numel": 1600,
+      "float_offset": 6752,
+      "byte_offset": 27008,
+      "byte_length": 6400
+    }
+  ],
+  "ffn_neurons": [
+    {
+      "indices": [
+        0,
+        1
+      ],
+      "role": "wipe_scratch_a"
+    },
+    {
+      "indices": [
+        2,
+        3
+      ],
+      "role": "wipe_scratch_b"
+    },
+    {
+      "indices": [
+        4,
+        5
+      ],
+      "role": "clear_val"
+    },
+    {
+      "indices": [
+        6,
+        7
+      ],
+      "role": "gate_INPUT",
+      "sign": 1
+    },
+    {
+      "indices": [
+        8,
+        9
+      ],
+      "role": "gate_CONST1",
+      "sign": 1
+    },
+    {
+      "indices": [
+        10,
+        11
+      ],
+      "role": "gate_NOT",
+      "sign": 1
+    },
+    {
+      "indices": [
+        12,
+        13
+      ],
+      "role": "gate_AND",
+      "sign": 1
+    },
+    {
+      "indices": [
+        14,
+        15
+      ],
+      "role": "gate_OR",
+      "sign": 1
+    },
+    {
+      "indices": [
+        16,
+        17
+      ],
+      "role": "gate_NAND",
+      "sign": 1
+    },
+    {
+      "indices": [
+        18,
+        19
+      ],
+      "role": "gate_NOR",
+      "sign": 1
+    },
+    {
+      "indices": [
+        20,
+        21
+      ],
+      "role": "gate_XOR_or",
+      "sign": 1
+    },
+    {
+      "indices": [
+        22,
+        23
+      ],
+      "role": "gate_XOR_and",
+      "sign": -1
+    },
+    {
+      "indices": [
+        24,
+        25
+      ],
+      "role": "gate_DFF_hold",
+      "sign": 1
+    },
+    {
+      "indices": [
+        26,
+        27
+      ],
+      "role": "gate_DFF_capture",
+      "sign": 1
+    },
+    {
+      "indices": [
+        28,
+        31
+      ],
+      "role": "pad"
+    }
+  ]
+}
