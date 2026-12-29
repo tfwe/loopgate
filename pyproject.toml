@@ -1,0 +1,9 @@
+[project]
+name = "loopgate"
+version = "0.1.0"
+description = "Sub-1ms <20K-weight looped transformer digital logic simulator (Triton + WebGPU)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
