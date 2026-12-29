@@ -317,14 +317,19 @@ def _evaluate_suite(
 
 
 def _summarize_collapse(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    ordered = sorted(entries, key=lambda row: float(row["sigma"]))
     max_sigma_100: float | None = None
+    prefix_100 = True
     first_below_99: float | None = None
     first_below_50: float | None = None
-    for row in entries:
+    for row in ordered:
         sigma = float(row["sigma"])
         acc = float(row["output_exact_acc"])
-        if acc >= 1.0:
-            max_sigma_100 = sigma
+        if prefix_100:
+            if acc >= 1.0:
+                max_sigma_100 = sigma
+            else:
+                prefix_100 = False
         if first_below_99 is None and acc < 0.99:
             first_below_99 = sigma
         if first_below_50 is None and acc < 0.50:

@@ -141,6 +141,120 @@ def test_wgsl_shader_invariants() -> None:
     assert struct_size == 32, f"Expected 32-byte Params uniform struct, got {struct_size}"
 
 
+    # Verify OFF_* flat float32 weight offsets in shader.wgsl match artifacts/model_meta.json.
+    meta = json.loads((DEFAULT_ARTIFACTS_DIR / "model_meta.json").read_text(encoding="utf-8"))
+    meta_offsets = {entry["name"]: int(entry["float_offset"]) for entry in meta["tensors"]}
+    wgsl_offsets = {
+        name: int(val)
+        for name, val in re.findall(r"\bconst\s+(OFF_[A-Z0-9_]+)\s*:\s*u32\s*=\s*(\d+)u\s*;", code)
+    }
+    expected_map = {
+        "OFF_W_Q": "w_q",
+        "OFF_W_K": "w_k",
+        "OFF_W_V": "w_v",
+        "OFF_W_O": "w_o",
+        "OFF_W1": "w1",
+        "OFF_B1": "b1",
+        "OFF_W2": "w2",
+    }
+    assert set(wgsl_offsets.keys()) == set(expected_map.keys()), (
+        f"Unexpected WGSL OFF_* constants: {sorted(wgsl_offsets.keys())}"
+    )
+    for const_name, tensor_name in expected_map.items():
+        assert wgsl_offsets[const_name] == meta_offsets[tensor_name], (
+            f"WGSL {const_name}={wgsl_offsets[const_name]} != "
+            f"model_meta.json {tensor_name}.float_offset={meta_offsets[tensor_name]}"
+        )
+
+
+def test_loopgate_engine_device_lost_and_dispatch_fallback() -> None:
+    """Verify LoopgateEngine falls back cleanly to js-f32 on device.lost and dispatch errors."""
+    engine_url = (WEB_DIR / "engine.js").as_uri()
+    artifacts_dir = str(DEFAULT_ARTIFACTS_DIR)
+    script = f"""
+import fs from 'node:fs';
+import path from 'node:path';
+import {{ LoopgateEngine, encodeCircuit, decodeOutputs, parseWeightsBuffer }} from {json.dumps(engine_url)};
+
+const artDir = {json.dumps(artifacts_dir)};
+const meta = JSON.parse(fs.readFileSync(path.join(artDir, 'model_meta.json'), 'utf8'));
+const golden = JSON.parse(fs.readFileSync(path.join(artDir, 'golden_trace.json'), 'utf8'));
+const rawBuf = fs.readFileSync(path.join(artDir, 'weights.bin'));
+const weights = parseWeightsBuffer(rawBuf.buffer.slice(rawBuf.byteOffset, rawBuf.byteOffset + rawBuf.byteLength), meta);
+const entry = golden.circuits.adder_4bit;
+const h0 = encodeCircuit(entry.circuit, entry.cases[0].inputs, {{ clkPulse: 0 }});
+
+// 1. Simulated device.lost resolution
+const lostEngine = new LoopgateEngine(weights, '// dummy');
+let destroyed = false;
+lostEngine.device = {{}};
+lostEngine.pipeline = {{}};
+lostEngine.weightsBuf = {{ destroy() {{ destroyed = true; }} }};
+lostEngine.webgpuAvailable = true;
+lostEngine.backend = 'webgpu-f32';
+lostEngine._handleDeviceLost('WebGPU device lost (destroyed)');
+
+if (lostEngine.webgpuAvailable !== false || lostEngine.backend !== 'js-f32' || !destroyed) {{
+  throw new Error('device.lost handler did not clean up and switch to js-f32');
+}}
+const afterLost = await lostEngine.runSteps(h0, entry.circuit.num_nodes, entry.cases[0].num_steps);
+if (afterLost.backend !== 'js-f32') throw new Error('expected js-f32 backend after device.lost');
+if (JSON.stringify(decodeOutputs(afterLost.y, entry.circuit)) !== JSON.stringify(entry.cases[0].expected_outputs)) {{
+  throw new Error('incorrect outputs after device.lost fallback');
+}}
+
+// 2. Simulated runtime dispatch error fallback
+const errEngine = new LoopgateEngine(weights, '// dummy');
+let weightsDestroyedOnErr = false;
+let tempDestroyedCount = 0;
+errEngine.device = {{
+  createBuffer() {{
+    return {{ destroy() {{ tempDestroyedCount += 1; }} }};
+  }},
+  queue: {{
+    writeBuffer() {{
+      throw new Error('GPU validation error');
+    }},
+  }},
+}};
+errEngine.pipeline = {{ getBindGroupLayout() {{ return {{}}; }} }};
+errEngine.weightsBuf = {{ destroy() {{ weightsDestroyedOnErr = true; }} }};
+errEngine.webgpuAvailable = true;
+errEngine.backend = 'webgpu-f32';
+
+const prevUsage = globalThis.GPUBufferUsage;
+globalThis.GPUBufferUsage = {{ STORAGE: 1, COPY_DST: 2, COPY_SRC: 4, MAP_READ: 8, UNIFORM: 16 }};
+let afterErr;
+try {{
+  afterErr = await errEngine.runSteps(h0, entry.circuit.num_nodes, entry.cases[0].num_steps);
+}} finally {{
+  if (prevUsage === undefined) delete globalThis.GPUBufferUsage;
+  else globalThis.GPUBufferUsage = prevUsage;
+}}
+
+if (errEngine.webgpuAvailable !== false || errEngine.backend !== 'js-f32') {{
+  throw new Error('dispatch error did not degrade engine to js-f32');
+}}
+if (!weightsDestroyedOnErr || tempDestroyedCount < 1) {{
+  throw new Error('dispatch error did not destroy allocated buffers');
+}}
+if (afterErr.backend !== 'js-f32') throw new Error('expected js-f32 result on dispatch error');
+if (JSON.stringify(decodeOutputs(afterErr.y, entry.circuit)) !== JSON.stringify(entry.cases[0].expected_outputs)) {{
+  throw new Error('incorrect outputs after dispatch error fallback');
+}}
+console.log('OK');
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module"],
+        input=script,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node fallback test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert proc.stdout.strip() == "OK"
+
+
 def _run_node_parity_probe() -> dict[str, Any]:
     engine_url = (WEB_DIR / "engine.js").as_uri()
     artifacts_dir = str(DEFAULT_ARTIFACTS_DIR)
