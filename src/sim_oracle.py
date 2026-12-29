@@ -44,7 +44,14 @@ class GateNode:
 
 @dataclass(frozen=True)
 class Circuit:
-    """Validated gate-level digital logic circuit."""
+    """Validated gate-level digital logic circuit.
+
+    Combinational cycles are permitted during construction to support
+    sequential and latch modeling. However, `combinational_depth()` and
+    `evaluate_combinational_reference()` explicitly require an acyclic
+    combinational subgraph and raise `ValueError` if a combinational cycle is
+    encountered.
+    """
 
     nodes: tuple[GateNode, ...]
     input_ids: tuple[int, ...]
@@ -287,7 +294,12 @@ class CircuitSimulator:
         return self.get_outputs(), limit, False
 
     def clock_step(self) -> list[int]:
-        """Latch all DFF nodes simultaneously from their current fanin_a (D) values."""
+        """Latch all DFF nodes simultaneously from their current fanin_a (D) values.
+
+        This reads directly from the current `self.state` without running
+        combinational propagation; callers should call `propagate()` first to
+        avoid capturing stale combinational values.
+        """
         prev = self.state
         nxt = list(prev)
         for node in self.circuit.nodes:

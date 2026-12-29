@@ -294,6 +294,30 @@ def _linear_torch(
     return torch.nn.functional.linear(x, weight, bias)
 
 
+def _prepare_attn_mask(
+    attn_mask: torch.Tensor | np.ndarray,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Convert an additive attention mask to `dtype`, clamping finite fp16 bounds to avoid overflow."""
+    if dtype == torch.float16:
+        mask_f32 = (
+            attn_mask.to(device=device, dtype=torch.float32)
+            if isinstance(attn_mask, torch.Tensor)
+            else torch.as_tensor(np.asarray(attn_mask), dtype=torch.float32, device=device)
+        )
+        finfo = torch.finfo(torch.float16)
+        mask_clamped = torch.where(
+            torch.isfinite(mask_f32),
+            mask_f32.clamp(min=finfo.min / 2.0, max=finfo.max / 2.0),
+            mask_f32,
+        )
+        return mask_clamped.to(dtype=torch.float16)
+    if isinstance(attn_mask, torch.Tensor):
+        return attn_mask.to(device=device, dtype=dtype)
+    return torch.as_tensor(np.asarray(attn_mask), dtype=dtype, device=device)
+
+
 def run_torch(
     x: torch.Tensor | np.ndarray,
     weights: LoopedTransformerWeights[Any],
@@ -356,10 +380,8 @@ def run_torch(
     mask_dtype = torch.float32 if use_fp32_attn else dtype
     if attn_mask is None:
         mask_tensor = None
-    elif isinstance(attn_mask, torch.Tensor):
-        mask_tensor = attn_mask.to(device=target_device, dtype=mask_dtype)
     else:
-        mask_tensor = torch.as_tensor(np.asarray(attn_mask), dtype=mask_dtype, device=target_device)
+        mask_tensor = _prepare_attn_mask(attn_mask, device=target_device, dtype=mask_dtype)
 
     h = _linear_torch(x_tensor, w.w_embed, w.b_embed)
     trace: list[torch.Tensor] | None = [h.clone()] if return_trace else None

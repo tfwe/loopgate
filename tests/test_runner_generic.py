@@ -315,6 +315,46 @@ def test_attn_mask_parity() -> None:
     np.testing.assert_allclose(y_pt.detach().cpu().numpy(), y_np, rtol=1e-5, atol=1e-5)
 
 
+@pytest.mark.parametrize("fp32_attn_accum", [False, True])
+def test_attn_mask_fp16_large_negative_no_nan(fp32_attn_accum: bool) -> None:
+    """Large finite negative additive masks (e.g. -1e9) do not overflow to -inf/NaN in float16."""
+    rng = np.random.default_rng(78)
+    weights = _make_synthetic_weights(seed=13, scale=0.1)
+    x = rng.normal(0.0, 0.5, size=(6, 6)).astype(np.float64)
+
+    causal_mask = np.triu(np.full((6, 6), -1e9, dtype=np.float64), k=1)
+    y_np_causal = run_numpy(x, weights, num_steps=3, attn_mask=causal_mask)
+    y_pt_causal = run_torch(
+        x,
+        weights,
+        num_steps=3,
+        dtype=torch.float16,
+        fp32_attn_accum=fp32_attn_accum,
+        attn_mask=causal_mask,
+    )
+    assert isinstance(y_pt_causal, torch.Tensor)
+    assert y_pt_causal.dtype == torch.float16
+    assert torch.isfinite(y_pt_causal).all()
+    np.testing.assert_allclose(y_pt_causal.float().cpu().numpy(), y_np_causal, rtol=5e-2, atol=5e-3)
+
+    # A fully-masked row with a finite -1e9 floor must remain finite instead of producing NaN.
+    full_row_mask = causal_mask.copy()
+    full_row_mask[0, :] = -1e9
+    y_np_full = run_numpy(x, weights, num_steps=2, attn_mask=full_row_mask)
+    y_pt_full = run_torch(
+        x,
+        weights,
+        num_steps=2,
+        dtype=torch.float16,
+        fp32_attn_accum=fp32_attn_accum,
+        attn_mask=full_row_mask,
+    )
+    assert isinstance(y_pt_full, torch.Tensor)
+    assert y_pt_full.dtype == torch.float16
+    assert torch.isfinite(y_pt_full).all()
+    np.testing.assert_allclose(y_pt_full.float().cpu().numpy(), y_np_full, rtol=5e-2, atol=5e-3)
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA device not available")
 @pytest.mark.parametrize(
     ("dtype", "atol"),
