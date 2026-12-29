@@ -1,0 +1,1066 @@
+{
+  "format_version": 1,
+  "timestamp_utc": "2026-12-29T23:40:16.653905+00:00",
+  "model_param_count": 8352,
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+  "suites": {
+    "alu_4bit": {
+      "num_circuits": 1,
+      "total_cases": 64,
+      "max_depth": 11
+    },
+    "adder_8bit": {
+      "num_circuits": 1,
+      "total_cases": 64,
+      "max_depth": 17
+    },
+    "fuzzed_dags": {
+      "num_circuits": 24,
+      "total_cases": 96,
+      "max_depth": 7
+    }
+  },
+  "sigmas": [
+    0.0,
+    0.001,
+    0.002,
+    0.005,
+    0.01,
+    0.015,
+    0.02,
+    0.03,
+    0.05,
+    0.075,
+    0.1
+  ],
+  "noise_seeds": [
+    101,
+    202,
+    303,
+    404,
+    505
+  ],
+  "precision_sweep": {
+    "alu_4bit": [
+      {
+        "config": "fp64",
+        "dtype": "float64",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp32",
+        "dtype": "float32",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "bf16_fp32_attn",
+        "dtype": "bfloat16",
+        "fp32_attn_accum": true,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "bf16_native_attn",
+        "dtype": "bfloat16",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp16_fp32_attn",
+        "dtype": "float16",
+        "fp32_attn_accum": true,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp16_native_attn",
+        "dtype": "float16",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      }
+    ],
+    "adder_8bit": [
+      {
+        "config": "fp64",
+        "dtype": "float64",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp32",
+        "dtype": "float32",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "bf16_fp32_attn",
+        "dtype": "bfloat16",
+        "fp32_attn_accum": true,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "bf16_native_attn",
+        "dtype": "bfloat16",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp16_fp32_attn",
+        "dtype": "float16",
+        "fp32_attn_accum": true,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp16_native_attn",
+        "dtype": "float16",
+        "fp32_attn_accum": false,
+        "total_cases": 64,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      }
+    ],
+    "fuzzed_dags": [
+      {
+        "config": "fp64",
+        "dtype": "float64",
+        "fp32_attn_accum": false,
+        "total_cases": 96,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp32",
+        "dtype": "float32",
+        "fp32_attn_accum": false,
+        "total_cases": 96,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "bf16_fp32_attn",
+        "dtype": "bfloat16",
+        "fp32_attn_accum": true,
+        "total_cases": 96,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "bf16_native_attn",
+        "dtype": "bfloat16",
+        "fp32_attn_accum": false,
+        "total_cases": 96,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp16_fp32_attn",
+        "dtype": "float16",
+        "fp32_attn_accum": true,
+        "total_cases": 96,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      },
+      {
+        "config": "fp16_native_attn",
+        "dtype": "float16",
+        "fp32_attn_accum": false,
+        "total_cases": 96,
+        "finite_rate": 1.0,
+        "output_exact_acc": 1.0,
+        "all_nodes_exact_acc": 1.0,
+        "output_bit_acc": 1.0,
+        "node_bit_acc": 1.0,
+        "mean_max_val_err": 0.0,
+        "worst_max_val_err": 0.0
+      }
+    ]
+  },
+  "noise_sweep": {
+    "additive": {
+      "alu_4bit": [
+        {
+          "sigma": 0.0,
+          "num_seeds": 1,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.0
+        },
+        {
+          "sigma": 0.001,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.028885
+        },
+        {
+          "sigma": 0.002,
+          "num_seeds": 5,
+          "output_exact_acc": 0.925,
+          "output_exact_std": 0.15,
+          "all_nodes_exact_acc": 0.890625,
+          "output_bit_acc": 0.984375,
+          "node_bit_acc": 0.994509,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.19165
+        },
+        {
+          "sigma": 0.005,
+          "num_seeds": 5,
+          "output_exact_acc": 0.5125,
+          "output_exact_std": 0.289362,
+          "all_nodes_exact_acc": 0.103125,
+          "output_bit_acc": 0.825,
+          "node_bit_acc": 0.908527,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.273794
+        },
+        {
+          "sigma": 0.01,
+          "num_seeds": 5,
+          "output_exact_acc": 0.084375,
+          "output_exact_std": 0.021195,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.5425,
+          "node_bit_acc": 0.72808,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 2.387562
+        },
+        {
+          "sigma": 0.015,
+          "num_seeds": 5,
+          "output_exact_acc": 0.04375,
+          "output_exact_std": 0.026882,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.533125,
+          "node_bit_acc": 0.621071,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 2.86342
+        },
+        {
+          "sigma": 0.02,
+          "num_seeds": 5,
+          "output_exact_acc": 0.053125,
+          "output_exact_std": 0.02898,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.53125,
+          "node_bit_acc": 0.568304,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 8.572856
+        },
+        {
+          "sigma": 0.03,
+          "num_seeds": 5,
+          "output_exact_acc": 0.028125,
+          "output_exact_std": 0.030298,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.489375,
+          "node_bit_acc": 0.497902,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 122.411923
+        },
+        {
+          "sigma": 0.05,
+          "num_seeds": 5,
+          "output_exact_acc": 0.046875,
+          "output_exact_std": 0.029646,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.51625,
+          "node_bit_acc": 0.550714,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 13707.018605
+        },
+        {
+          "sigma": 0.075,
+          "num_seeds": 5,
+          "output_exact_acc": 0.034375,
+          "output_exact_std": 0.04239,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.488125,
+          "node_bit_acc": 0.503036,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1469958.024271
+        },
+        {
+          "sigma": 0.1,
+          "num_seeds": 5,
+          "output_exact_acc": 0.046875,
+          "output_exact_std": 0.029646,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.50375,
+          "node_bit_acc": 0.530089,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 66349506.650879
+        }
+      ],
+      "adder_8bit": [
+        {
+          "sigma": 0.0,
+          "num_seeds": 1,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.0
+        },
+        {
+          "sigma": 0.001,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.023587
+        },
+        {
+          "sigma": 0.002,
+          "num_seeds": 5,
+          "output_exact_acc": 0.83125,
+          "output_exact_std": 0.23828,
+          "all_nodes_exact_acc": 0.759375,
+          "output_bit_acc": 0.969444,
+          "node_bit_acc": 0.979057,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.293132
+        },
+        {
+          "sigma": 0.005,
+          "num_seeds": 5,
+          "output_exact_acc": 0.046875,
+          "output_exact_std": 0.026146,
+          "all_nodes_exact_acc": 0.040625,
+          "output_bit_acc": 0.512847,
+          "node_bit_acc": 0.726097,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.544094
+        },
+        {
+          "sigma": 0.01,
+          "num_seeds": 5,
+          "output_exact_acc": 0.03125,
+          "output_exact_std": 0.009882,
+          "all_nodes_exact_acc": 0.01875,
+          "output_bit_acc": 0.505556,
+          "node_bit_acc": 0.647588,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 3.217528
+        },
+        {
+          "sigma": 0.015,
+          "num_seeds": 5,
+          "output_exact_acc": 0.009375,
+          "output_exact_std": 0.007655,
+          "all_nodes_exact_acc": 0.00625,
+          "output_bit_acc": 0.495139,
+          "node_bit_acc": 0.557018,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 9.902525
+        },
+        {
+          "sigma": 0.02,
+          "num_seeds": 5,
+          "output_exact_acc": 0.009375,
+          "output_exact_std": 0.007655,
+          "all_nodes_exact_acc": 0.003125,
+          "output_bit_acc": 0.515625,
+          "node_bit_acc": 0.540022,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 99.638996
+        },
+        {
+          "sigma": 0.03,
+          "num_seeds": 5,
+          "output_exact_acc": 0.009375,
+          "output_exact_std": 0.007655,
+          "all_nodes_exact_acc": 0.00625,
+          "output_bit_acc": 0.513889,
+          "node_bit_acc": 0.526206,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 8667.142675
+        },
+        {
+          "sigma": 0.05,
+          "num_seeds": 5,
+          "output_exact_acc": 0.0125,
+          "output_exact_std": 0.00625,
+          "all_nodes_exact_acc": 0.009375,
+          "output_bit_acc": 0.509375,
+          "node_bit_acc": 0.514912,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 5947521.065572
+        },
+        {
+          "sigma": 0.075,
+          "num_seeds": 5,
+          "output_exact_acc": 0.015625,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 0.009375,
+          "output_bit_acc": 0.510069,
+          "node_bit_acc": 0.511897,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 4468980620.570312
+        },
+        {
+          "sigma": 0.1,
+          "num_seeds": 5,
+          "output_exact_acc": 0.0125,
+          "output_exact_std": 0.00625,
+          "all_nodes_exact_acc": 0.009375,
+          "output_bit_acc": 0.504514,
+          "node_bit_acc": 0.524452,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 2461644742959.947
+        }
+      ],
+      "fuzzed_dags": [
+        {
+          "sigma": 0.0,
+          "num_seeds": 1,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.0
+        },
+        {
+          "sigma": 0.001,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.020928
+        },
+        {
+          "sigma": 0.002,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.042224
+        },
+        {
+          "sigma": 0.005,
+          "num_seeds": 5,
+          "output_exact_acc": 0.977083,
+          "output_exact_std": 0.02826,
+          "all_nodes_exact_acc": 0.920833,
+          "output_bit_acc": 0.995,
+          "node_bit_acc": 0.996478,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.255691
+        },
+        {
+          "sigma": 0.01,
+          "num_seeds": 5,
+          "output_exact_acc": 0.720833,
+          "output_exact_std": 0.143644,
+          "all_nodes_exact_acc": 0.352083,
+          "output_bit_acc": 0.928182,
+          "node_bit_acc": 0.937983,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.828763
+        },
+        {
+          "sigma": 0.015,
+          "num_seeds": 5,
+          "output_exact_acc": 0.360417,
+          "output_exact_std": 0.116853,
+          "all_nodes_exact_acc": 0.05,
+          "output_bit_acc": 0.771364,
+          "node_bit_acc": 0.818439,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.28893
+        },
+        {
+          "sigma": 0.02,
+          "num_seeds": 5,
+          "output_exact_acc": 0.233333,
+          "output_exact_std": 0.103035,
+          "all_nodes_exact_acc": 0.0125,
+          "output_bit_acc": 0.654545,
+          "node_bit_acc": 0.718232,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.708254
+        },
+        {
+          "sigma": 0.03,
+          "num_seeds": 5,
+          "output_exact_acc": 0.089584,
+          "output_exact_std": 0.031319,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.569091,
+          "node_bit_acc": 0.621132,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 2.848574
+        },
+        {
+          "sigma": 0.05,
+          "num_seeds": 5,
+          "output_exact_acc": 0.0625,
+          "output_exact_std": 0.031595,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.51,
+          "node_bit_acc": 0.521892,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 20.3116
+        },
+        {
+          "sigma": 0.075,
+          "num_seeds": 5,
+          "output_exact_acc": 0.064584,
+          "output_exact_std": 0.020199,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.487273,
+          "node_bit_acc": 0.502486,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 366.484738
+        },
+        {
+          "sigma": 0.1,
+          "num_seeds": 5,
+          "output_exact_acc": 0.035417,
+          "output_exact_std": 0.0125,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.498636,
+          "node_bit_acc": 0.497721,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 4680.905504
+        }
+      ]
+    },
+    "multiplicative": {
+      "alu_4bit": [
+        {
+          "sigma": 0.0,
+          "num_seeds": 1,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.0
+        },
+        {
+          "sigma": 0.001,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.042867
+        },
+        {
+          "sigma": 0.002,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.085886
+        },
+        {
+          "sigma": 0.005,
+          "num_seeds": 5,
+          "output_exact_acc": 0.965625,
+          "output_exact_std": 0.06875,
+          "all_nodes_exact_acc": 0.965625,
+          "output_bit_acc": 0.990625,
+          "node_bit_acc": 0.997991,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.248278
+        },
+        {
+          "sigma": 0.01,
+          "num_seeds": 5,
+          "output_exact_acc": 0.575,
+          "output_exact_std": 0.318597,
+          "all_nodes_exact_acc": 0.3625,
+          "output_bit_acc": 0.84375,
+          "node_bit_acc": 0.934777,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.880227
+        },
+        {
+          "sigma": 0.015,
+          "num_seeds": 5,
+          "output_exact_acc": 0.303125,
+          "output_exact_std": 0.358027,
+          "all_nodes_exact_acc": 0.196875,
+          "output_bit_acc": 0.683125,
+          "node_bit_acc": 0.85192,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.943714
+        },
+        {
+          "sigma": 0.02,
+          "num_seeds": 5,
+          "output_exact_acc": 0.2375,
+          "output_exact_std": 0.299642,
+          "all_nodes_exact_acc": 0.059375,
+          "output_bit_acc": 0.64375,
+          "node_bit_acc": 0.807321,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 4.339227
+        },
+        {
+          "sigma": 0.03,
+          "num_seeds": 5,
+          "output_exact_acc": 0.084375,
+          "output_exact_std": 0.103456,
+          "all_nodes_exact_acc": 0.021875,
+          "output_bit_acc": 0.55875,
+          "node_bit_acc": 0.747589,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 13.009111
+        },
+        {
+          "sigma": 0.05,
+          "num_seeds": 5,
+          "output_exact_acc": 0.040625,
+          "output_exact_std": 0.08125,
+          "all_nodes_exact_acc": 0.00625,
+          "output_bit_acc": 0.5025,
+          "node_bit_acc": 0.600357,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 943.850851
+        },
+        {
+          "sigma": 0.075,
+          "num_seeds": 5,
+          "output_exact_acc": 0.028125,
+          "output_exact_std": 0.05625,
+          "all_nodes_exact_acc": 0.003125,
+          "output_bit_acc": 0.453125,
+          "node_bit_acc": 0.539822,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 144715.972072
+        },
+        {
+          "sigma": 0.1,
+          "num_seeds": 5,
+          "output_exact_acc": 0.03125,
+          "output_exact_std": 0.039528,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.49,
+          "node_bit_acc": 0.493973,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 3939760.990167
+        }
+      ],
+      "adder_8bit": [
+        {
+          "sigma": 0.0,
+          "num_seeds": 1,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.0
+        },
+        {
+          "sigma": 0.001,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.037915
+        },
+        {
+          "sigma": 0.002,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.075907
+        },
+        {
+          "sigma": 0.005,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.1987
+        },
+        {
+          "sigma": 0.01,
+          "num_seeds": 5,
+          "output_exact_acc": 0.425,
+          "output_exact_std": 0.323162,
+          "all_nodes_exact_acc": 0.4,
+          "output_bit_acc": 0.80625,
+          "node_bit_acc": 0.921272,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.742596
+        },
+        {
+          "sigma": 0.015,
+          "num_seeds": 5,
+          "output_exact_acc": 0.246875,
+          "output_exact_std": 0.237047,
+          "all_nodes_exact_acc": 0.209375,
+          "output_bit_acc": 0.638542,
+          "node_bit_acc": 0.834649,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.204413
+        },
+        {
+          "sigma": 0.02,
+          "num_seeds": 5,
+          "output_exact_acc": 0.125,
+          "output_exact_std": 0.055902,
+          "all_nodes_exact_acc": 0.084375,
+          "output_bit_acc": 0.601389,
+          "node_bit_acc": 0.795943,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 3.260398
+        },
+        {
+          "sigma": 0.03,
+          "num_seeds": 5,
+          "output_exact_acc": 0.05,
+          "output_exact_std": 0.03878,
+          "all_nodes_exact_acc": 0.04375,
+          "output_bit_acc": 0.534375,
+          "node_bit_acc": 0.740241,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 8.192667
+        },
+        {
+          "sigma": 0.05,
+          "num_seeds": 5,
+          "output_exact_acc": 0.025,
+          "output_exact_std": 0.007655,
+          "all_nodes_exact_acc": 0.015625,
+          "output_bit_acc": 0.515972,
+          "node_bit_acc": 0.645888,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 216975.975781
+        },
+        {
+          "sigma": 0.075,
+          "num_seeds": 5,
+          "output_exact_acc": 0.025,
+          "output_exact_std": 0.007655,
+          "all_nodes_exact_acc": 0.00625,
+          "output_bit_acc": 0.503472,
+          "node_bit_acc": 0.655318,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 443296330.244444
+        },
+        {
+          "sigma": 0.1,
+          "num_seeds": 5,
+          "output_exact_acc": 0.021875,
+          "output_exact_std": 0.0125,
+          "all_nodes_exact_acc": 0.003125,
+          "output_bit_acc": 0.496181,
+          "node_bit_acc": 0.521162,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 70603694261.1768
+        }
+      ],
+      "fuzzed_dags": [
+        {
+          "sigma": 0.0,
+          "num_seeds": 1,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.0
+        },
+        {
+          "sigma": 0.001,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.042757
+        },
+        {
+          "sigma": 0.002,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.085703
+        },
+        {
+          "sigma": 0.005,
+          "num_seeds": 5,
+          "output_exact_acc": 1.0,
+          "output_exact_std": 0.0,
+          "all_nodes_exact_acc": 1.0,
+          "output_bit_acc": 1.0,
+          "node_bit_acc": 1.0,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.215935
+        },
+        {
+          "sigma": 0.01,
+          "num_seeds": 5,
+          "output_exact_acc": 0.914583,
+          "output_exact_std": 0.059439,
+          "all_nodes_exact_acc": 0.74375,
+          "output_bit_acc": 0.978636,
+          "node_bit_acc": 0.983218,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.498641
+        },
+        {
+          "sigma": 0.015,
+          "num_seeds": 5,
+          "output_exact_acc": 0.754167,
+          "output_exact_std": 0.089268,
+          "all_nodes_exact_acc": 0.389583,
+          "output_bit_acc": 0.928636,
+          "node_bit_acc": 0.947652,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 0.932042
+        },
+        {
+          "sigma": 0.02,
+          "num_seeds": 5,
+          "output_exact_acc": 0.610417,
+          "output_exact_std": 0.156957,
+          "all_nodes_exact_acc": 0.183333,
+          "output_bit_acc": 0.870909,
+          "node_bit_acc": 0.890401,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 1.740849
+        },
+        {
+          "sigma": 0.03,
+          "num_seeds": 5,
+          "output_exact_acc": 0.366667,
+          "output_exact_std": 0.164491,
+          "all_nodes_exact_acc": 0.0875,
+          "output_bit_acc": 0.772727,
+          "node_bit_acc": 0.818508,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 5.302937
+        },
+        {
+          "sigma": 0.05,
+          "num_seeds": 5,
+          "output_exact_acc": 0.2125,
+          "output_exact_std": 0.099391,
+          "all_nodes_exact_acc": 0.00625,
+          "output_bit_acc": 0.665455,
+          "node_bit_acc": 0.706768,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 27.257856
+        },
+        {
+          "sigma": 0.075,
+          "num_seeds": 5,
+          "output_exact_acc": 0.13125,
+          "output_exact_std": 0.089024,
+          "all_nodes_exact_acc": 0.002083,
+          "output_bit_acc": 0.614091,
+          "node_bit_acc": 0.677003,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 181.737548
+        },
+        {
+          "sigma": 0.1,
+          "num_seeds": 5,
+          "output_exact_acc": 0.102084,
+          "output_exact_std": 0.110711,
+          "all_nodes_exact_acc": 0.0,
+          "output_bit_acc": 0.543636,
+          "node_bit_acc": 0.611119,
+          "finite_rate": 1.0,
+          "mean_max_val_err": 979.567042
+        }
+      ]
+    }
+  },
+  "collapse_summary": {
+    "additive": {
+      "alu_4bit": {
+        "max_sigma_100pct_output_exact": 0.001,
+        "first_sigma_below_99pct": 0.002,
+        "first_sigma_below_50pct": 0.01
+      },
+      "adder_8bit": {
+        "max_sigma_100pct_output_exact": 0.001,
+        "first_sigma_below_99pct": 0.002,
+        "first_sigma_below_50pct": 0.005
+      },
+      "fuzzed_dags": {
+        "max_sigma_100pct_output_exact": 0.002,
+        "first_sigma_below_99pct": 0.005,
+        "first_sigma_below_50pct": 0.015
+      }
+    },
+    "multiplicative": {
+      "alu_4bit": {
+        "max_sigma_100pct_output_exact": 0.002,
+        "first_sigma_below_99pct": 0.005,
+        "first_sigma_below_50pct": 0.015
+      },
+      "adder_8bit": {
+        "max_sigma_100pct_output_exact": 0.005,
+        "first_sigma_below_99pct": 0.01,
+        "first_sigma_below_50pct": 0.01
+      },
+      "fuzzed_dags": {
+        "max_sigma_100pct_output_exact": 0.005,
+        "first_sigma_below_99pct": 0.01,
+        "first_sigma_below_50pct": 0.03
+      }
+    }
+  }
+}
