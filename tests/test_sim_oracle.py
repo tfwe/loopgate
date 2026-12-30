@@ -16,6 +16,8 @@ from src.sim_oracle import (
     build_4bit_alu,
     build_4bit_shift_register,
     build_8bit_adder,
+    build_8bit_fibonacci,
+    build_rule110,
     evaluate_combinational_reference,
     fuzz_circuit,
 )
@@ -290,3 +292,75 @@ def test_fuzzer_120_combinational_and_sequential_circuits_converge() -> None:
             ref_dffs = next_ref_dffs
             for did, expected_q in ref_dffs.items():
                 assert sim.state[did] == expected_q
+
+
+def test_rule110_truth_table_and_28gen_trace() -> None:
+    """Verify exact 8-row Rule 110 truth table (0b01101110) and 24-cell periodic ring."""
+    rule110 = build_rule110(24, periodic=True)
+    assert rule110.num_nodes == 120
+    assert rule110.combinational_depth() == 3
+    assert rule110.input_ids == ()
+    assert len(rule110.dff_ids) == 24
+
+    # Check all 8 local neighborhood patterns against Wolfram Rule 110.
+    truth = {
+        (1, 1, 1): 0,
+        (1, 1, 0): 1,
+        (1, 0, 1): 1,
+        (1, 0, 0): 0,
+        (0, 1, 1): 1,
+        (0, 1, 0): 1,
+        (0, 0, 1): 1,
+        (0, 0, 0): 0,
+    }
+    sim = CircuitSimulator(rule110)
+    for (left, center, right), expected in truth.items():
+        sim.reset(dff_state={0: left, 1: center, 2: right})
+        sim.propagate()
+        sim.clock_step()
+        assert sim.get_outputs()[1] == expected, f"Rule110 {(left, center, right)} != {expected}"
+
+    # Verify 28 generations from classic right-edge seed {23: 1} against direct CA simulation.
+    state = [0] * 24
+    state[23] = 1
+    sim.reset(dff_state={23: 1})
+    assert sim.get_outputs() == state
+    for gen in range(1, 29):
+        nxt = [
+            truth[(state[(i - 1) % 24], state[i], state[(i + 1) % 24])]
+            for i in range(24)
+        ]
+        _, _, converged = sim.propagate()
+        assert converged
+        sim.clock_step()
+        state = nxt
+        assert sim.get_outputs() == state, f"Rule110 gen {gen} mismatch"
+
+    # Non-periodic boundary check
+    r_np = build_rule110(5, periodic=False)
+    assert r_np.num_nodes == 26
+    assert r_np.combinational_depth() == 3
+
+
+def test_8bit_fibonacci_sequence_and_reset_dff_state() -> None:
+    """Verify 8-bit Fibonacci state machine produces [0, 1, 1, 2, ..., 233] and reset validation."""
+    fib = build_8bit_fibonacci()
+    assert fib.num_nodes == 50
+    assert fib.combinational_depth() == 14
+    assert fib.input_ids == ()
+    assert len(fib.dff_ids) == 16
+
+    sim = CircuitSimulator(fib)
+    with pytest.raises(ValueError, match="not a DFF node"):
+        sim.reset(dff_state={49: 1})
+
+    sim.reset(dff_state={8: 1})  # A=0, B=1
+    expected_a = [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233]
+    got_a = [_bits_to_int(sim.get_outputs()[:8])]
+    for _ in range(13):
+        _, ticks, converged = sim.propagate()
+        assert converged
+        assert ticks <= fib.combinational_depth() + 1
+        sim.clock_step()
+        got_a.append(_bits_to_int(sim.get_outputs()[:8]))
+    assert got_a == expected_a

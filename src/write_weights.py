@@ -49,6 +49,8 @@ from src.sim_oracle import (
     build_4bit_adder,
     build_4bit_alu,
     build_4bit_shift_register,
+    build_8bit_fibonacci,
+    build_rule110,
 )
 
 PARAM_BUDGET = 20_000
@@ -437,11 +439,120 @@ def _trace_shift_register(
     }
 
 
+def _trace_rule110(
+    weights: LoopedTransformerWeights[np.ndarray],
+    circuit: Circuit,
+    *,
+    initial_dff_state: dict[int, int],
+    generations: int = 28,
+) -> dict[str, Any]:
+    settle_steps = circuit.combinational_depth()
+    sim = CircuitSimulator(circuit)
+    sim.reset(dff_state=initial_dff_state)
+    h = encode_circuit(circuit, [], clk_pulse=0, dff_state=initial_dff_state, dtype=np.float32)
+
+    rows: list[dict[str, Any]] = [{"gen": 0, "outputs": sim.get_outputs()}]
+    for gen in range(1, generations + 1):
+        for _ in range(settle_steps):
+            oracle_state = sim.tick()
+        h = run_numpy(set_clk_pulse(h, 0), weights, num_steps=settle_steps)
+        if decode_nodes(h) != oracle_state:
+            raise RuntimeError(f"Rule 110 settle mismatch at gen {gen}")
+
+        oracle_cap = sim.clock_step()
+        h = run_numpy(set_clk_pulse(h, 1), weights, num_steps=1)
+        if decode_nodes(h) != oracle_cap:
+            raise RuntimeError(f"Rule 110 capture mismatch at gen {gen}")
+
+        h = set_clk_pulse(h, 0)
+        outs = decode_outputs(h, circuit)
+        if outs != sim.get_outputs():
+            raise RuntimeError(f"Rule 110 output mismatch at gen {gen}")
+        rows.append({"gen": gen, "outputs": outs})
+
+    return {
+        "label": "classic_seed_right",
+        "initial_dff_state": {str(k): int(v) for k, v in initial_dff_state.items()},
+        "settle_steps": settle_steps,
+        "generations": generations,
+        "rows": rows,
+    }
+
+
+def _bits_to_int(bits: list[int]) -> int:
+    val = 0
+    for i, bit in enumerate(bits):
+        val |= (int(bit) & 1) << i
+    return val
+
+
+def _trace_fibonacci(
+    weights: LoopedTransformerWeights[np.ndarray],
+    circuit: Circuit,
+    *,
+    initial_dff_state: dict[int, int],
+    cycles: int = 13,
+) -> dict[str, Any]:
+    settle_steps = circuit.combinational_depth()
+    sim = CircuitSimulator(circuit)
+    sim.reset(dff_state=initial_dff_state)
+    h = encode_circuit(circuit, [], clk_pulse=0, dff_state=initial_dff_state, dtype=np.float32)
+
+    init_out = sim.get_outputs()
+    rows: list[dict[str, Any]] = [
+        {
+            "cycle": 0,
+            "a_val": _bits_to_int(init_out[:8]),
+            "b_val": _bits_to_int(init_out[8:]),
+            "outputs": init_out,
+        }
+    ]
+    for cyc in range(1, cycles + 1):
+        for _ in range(settle_steps):
+            oracle_state = sim.tick()
+        h = run_numpy(set_clk_pulse(h, 0), weights, num_steps=settle_steps)
+        if decode_nodes(h) != oracle_state:
+            raise RuntimeError(f"Fibonacci settle mismatch at cycle {cyc}")
+
+        oracle_cap = sim.clock_step()
+        h = run_numpy(set_clk_pulse(h, 1), weights, num_steps=1)
+        if decode_nodes(h) != oracle_cap:
+            raise RuntimeError(f"Fibonacci capture mismatch at cycle {cyc}")
+
+        h = set_clk_pulse(h, 0)
+        outs = decode_outputs(h, circuit)
+        if outs != sim.get_outputs():
+            raise RuntimeError(f"Fibonacci output mismatch at cycle {cyc}")
+        rows.append(
+            {
+                "cycle": cyc,
+                "a_val": _bits_to_int(outs[:8]),
+                "b_val": _bits_to_int(outs[8:]),
+                "outputs": outs,
+            }
+        )
+
+    expected_a = [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233]
+    got_a = [r["a_val"] for r in rows]
+    if got_a != expected_a:
+        raise RuntimeError(f"Fibonacci sequence mismatch: got {got_a}, expected {expected_a}")
+
+    return {
+        "label": "fib_0_to_233",
+        "initial_dff_state": {str(k): int(v) for k, v in initial_dff_state.items()},
+        "settle_steps": settle_steps,
+        "cycles": cycles,
+        "rows": rows,
+    }
+
+
 def build_golden_traces(weights: LoopedTransformerWeights[np.ndarray]) -> dict[str, Any]:
     """Generate verified per-loop golden traces for canonical circuits."""
     adder = build_4bit_adder()
     alu = build_4bit_alu()
     shift_reg = build_4bit_shift_register()
+    rule110 = build_rule110(24, periodic=True)
+    fibonacci = build_8bit_fibonacci()
 
     adder_cases = [
         _trace_combinational_case(
@@ -473,6 +584,8 @@ def build_golden_traces(weights: LoopedTransformerWeights[np.ndarray]) -> dict[s
     ]
 
     sr_trace = _trace_shift_register(weights, shift_reg, [1, 0, 1, 1, 0, 1])
+    rule110_trace = _trace_rule110(weights, rule110, initial_dff_state={23: 1}, generations=28)
+    fib_trace = _trace_fibonacci(weights, fibonacci, initial_dff_state={8: 1}, cycles=13)
 
     return {
         "format_version": 1,
@@ -490,6 +603,14 @@ def build_golden_traces(weights: LoopedTransformerWeights[np.ndarray]) -> dict[s
             "shift_register_4bit": {
                 "circuit": _serialize_circuit_meta(shift_reg),
                 "cases": [sr_trace],
+            },
+            "rule110_24": {
+                "circuit": _serialize_circuit_meta(rule110),
+                "cases": [rule110_trace],
+            },
+            "fibonacci_8bit": {
+                "circuit": _serialize_circuit_meta(fibonacci),
+                "cases": [fib_trace],
             },
         },
     }

@@ -429,7 +429,13 @@ def test_golden_trace_matches_runner_and_oracle() -> None:
 
     weights = build_weights()
     assert data["model_param_count"] == 8_352
-    assert set(data["circuits"].keys()) == {"adder_4bit", "alu_4bit", "shift_register_4bit"}
+    assert set(data["circuits"].keys()) == {
+        "adder_4bit",
+        "alu_4bit",
+        "shift_register_4bit",
+        "rule110_24",
+        "fibonacci_8bit",
+    }
 
     # Combinational golden traces
     for key, builder in (("adder_4bit", build_4bit_adder), ("alu_4bit", build_4bit_alu)):

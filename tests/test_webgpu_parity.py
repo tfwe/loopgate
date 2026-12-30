@@ -34,6 +34,7 @@ WEB_FILES = (
     WEB_DIR / "style.css",
     WEB_DIR / "shader.wgsl",
     WEB_DIR / "engine.js",
+    WEB_DIR / "compiler.js",
     WEB_DIR / "main.js",
 )
 
@@ -494,7 +495,7 @@ def test_web_assets_exist_parse_and_resolve() -> None:
         raw.decode("utf-8")
 
     # Syntax-check ES modules with Node.
-    for js_file in (WEB_DIR / "engine.js", WEB_DIR / "main.js"):
+    for js_file in (WEB_DIR / "engine.js", WEB_DIR / "compiler.js", WEB_DIR / "main.js"):
         proc = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
         assert proc.returncode == 0, f"node --check failed for {js_file.name}:\n{proc.stderr}"
 
@@ -543,3 +544,83 @@ def test_web_assets_exist_parse_and_resolve() -> None:
     for rel_url in url_defaults:
         resolved = (WEB_DIR / rel_url).resolve()
         assert resolved.is_file(), f"Broken artifact URL in engine.js: {rel_url} -> {resolved}"
+
+
+def test_js_engine_rule110_and_fibonacci_golden_parity() -> None:
+    """Verify web/engine.js matches golden_trace.json for Rule 110 (28 gens) and 8-bit Fibonacci."""
+    engine_url = (WEB_DIR / "engine.js").as_uri()
+    artifacts_dir = str(DEFAULT_ARTIFACTS_DIR)
+    script = f"""
+import fs from 'node:fs';
+import path from 'node:path';
+import {{ encodeCircuit, decodeOutputs, parseWeightsBuffer, runJS, setClkPulse }} from {json.dumps(engine_url)};
+
+const artDir = {json.dumps(artifacts_dir)};
+const meta = JSON.parse(fs.readFileSync(path.join(artDir, 'model_meta.json'), 'utf8'));
+const golden = JSON.parse(fs.readFileSync(path.join(artDir, 'golden_trace.json'), 'utf8'));
+const rawBuf = fs.readFileSync(path.join(artDir, 'weights.bin'));
+const weights = parseWeightsBuffer(rawBuf.buffer.slice(rawBuf.byteOffset, rawBuf.byteOffset + rawBuf.byteLength), meta);
+
+function rollout(key) {{
+  const entry = golden.circuits[key];
+  const c = entry.circuit;
+  const gCase = entry.cases[0];
+  const dffState = {{}};
+  for (const [k, v] of Object.entries(gCase.initial_dff_state)) {{
+    dffState[Number(k)] = v;
+  }}
+  let h = encodeCircuit(c, [], {{ clkPulse: 0, dffState }});
+  const rows = [decodeOutputs(h, c)];
+  const total = gCase.generations ?? gCase.cycles;
+  for (let i = 0; i < total; i += 1) {{
+    h = runJS(setClkPulse(h, c.num_nodes, 0), c.num_nodes, weights, gCase.settle_steps, {{ computeMargins: false }}).y;
+    h = runJS(setClkPulse(h, c.num_nodes, 1), c.num_nodes, weights, 1, {{ computeMargins: false }}).y;
+    h = setClkPulse(h, c.num_nodes, 0);
+    rows.push(decodeOutputs(h, c));
+  }}
+  return rows;
+}}
+
+console.log(JSON.stringify({{
+  rule110_24: rollout('rule110_24'),
+  fibonacci_8bit: rollout('fibonacci_8bit'),
+}}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module"],
+        input=script,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node clocked parity failed:\n{proc.stderr}"
+    got = json.loads(proc.stdout)
+    golden = json.loads((DEFAULT_ARTIFACTS_DIR / "golden_trace.json").read_text(encoding="utf-8"))
+
+    for key in ("rule110_24", "fibonacci_8bit"):
+        expected_rows = [r["outputs"] for r in golden["circuits"][key]["cases"][0]["rows"]]
+        assert got[key] == expected_rows, f"{key} mismatch vs golden_trace.json"
+
+
+def test_export_static_site_bundle(tmp_path: Path) -> None:
+    """Verify scripts/export_static_site.py creates a self-contained static deploy bundle."""
+    from scripts.export_static_site import export_static_site
+
+    out = export_static_site(tmp_path / "site", base_url="https://carloflores.com/loopgate/")
+    for rel in (
+        "index.html",
+        "style.css",
+        "shader.wgsl",
+        "engine.js",
+        "compiler.js",
+        "main.js",
+        "artifacts/weights.bin",
+        "artifacts/model_meta.json",
+        "artifacts/golden_trace.json",
+    ):
+        assert (out / rel).is_file(), f"Missing exported file: {rel}"
+
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert 'meta name="loopgate-artifacts-base" content="./artifacts"' in html
+    assert "https://carloflores.com/loopgate/" in html
+    assert "https://github.com/tfwe/loopgate" in html

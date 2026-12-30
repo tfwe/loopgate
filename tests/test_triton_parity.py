@@ -17,6 +17,7 @@ from src.circuit_encode import (
     decode_nodes_array,
     decode_outputs,
     encode_circuit,
+    pack_heterogeneous_batch,
     set_circuit_inputs,
     set_clk_pulse,
 )
@@ -29,7 +30,10 @@ from src.sim_oracle import (
     build_4bit_alu,
     build_4bit_shift_register,
     build_8bit_adder,
+    build_8bit_fibonacci,
+    build_rule110,
     evaluate_combinational_reference,
+    fuzz_circuit,
 )
 from src.triton_persistent import (
     MAX_SMEM_BYTES_SM120,
@@ -319,3 +323,111 @@ def test_triton_sub_1ms_p95_latency() -> None:
         latencies_ms = [s.elapsed_time(e) for s, e in zip(starts, ends)]
         p95_ms = float(np.percentile(latencies_ms, 95))
         assert p95_ms < 1.0, f"{circuit.name} (N={circuit.num_nodes}, R=32) p95={p95_ms:.4f} ms >= 1.0 ms"
+
+
+def test_triton_rule110_28_generations() -> None:
+    """Verify 24-cell Turing-complete Rule 110 matches oracle across 28 generations in Triton."""
+    weights = build_weights()
+    pw = prepare_triton_weights(weights, device="cuda")
+    r110 = build_rule110(24, periodic=True)
+    settle = r110.combinational_depth()
+
+    sim = CircuitSimulator(r110)
+    sim.reset(dff_state={23: 1})
+    h = encode_circuit(r110, [], clk_pulse=0, dff_state={23: 1}, dtype=torch.float32, as_torch=True, device="cuda")
+    h_ref = h.clone()
+
+    for gen in range(1, 29):
+        for _ in range(settle):
+            sim.tick()
+        h = run_triton_persistent(set_clk_pulse(h, 0), pw, num_steps=settle)
+        h_ref = run_torch(set_clk_pulse(h_ref, 0), weights, num_steps=settle, dtype=torch.float32, device="cuda")
+
+        sim.clock_step()
+        h = run_triton_persistent(set_clk_pulse(h, 1), pw, num_steps=1)
+        h_ref = run_torch(set_clk_pulse(h_ref, 1), weights, num_steps=1, dtype=torch.float32, device="cuda")
+
+        h = set_clk_pulse(h, 0)
+        h_ref = set_clk_pulse(h_ref, 0)
+        assert decode_outputs(h, r110) == sim.get_outputs(), f"Rule 110 gen {gen} mismatch"
+        assert float((h[:, CH_VAL] - h_ref[:, CH_VAL]).abs().max().item()) < 1e-3
+
+
+def test_triton_8bit_fibonacci_sequence() -> None:
+    """Verify 8-bit Fibonacci state machine produces [0, 1, 1, 2, ..., 233] in Triton."""
+    weights = build_weights()
+    pw = prepare_triton_weights(weights, device="cuda")
+    fib = build_8bit_fibonacci()
+    settle = fib.combinational_depth()
+
+    h = encode_circuit(fib, [], clk_pulse=0, dff_state={8: 1}, dtype=torch.float32, as_torch=True, device="cuda")
+    h_ref = h.clone()
+
+    def _a_val(state: torch.Tensor) -> int:
+        bits = decode_outputs(state, fib)[:8]
+        return sum(b << i for i, b in enumerate(bits))
+
+    got = [_a_val(h)]
+    for _ in range(13):
+        h = run_triton_persistent(set_clk_pulse(h, 0), pw, num_steps=settle)
+        h_ref = run_torch(set_clk_pulse(h_ref, 0), weights, num_steps=settle, dtype=torch.float32, device="cuda")
+        h = run_triton_persistent(set_clk_pulse(h, 1), pw, num_steps=1)
+        h_ref = run_torch(set_clk_pulse(h_ref, 1), weights, num_steps=1, dtype=torch.float32, device="cuda")
+        h = set_clk_pulse(h, 0)
+        h_ref = set_clk_pulse(h_ref, 0)
+        got.append(_a_val(h))
+        assert float((h[:, CH_VAL] - h_ref[:, CH_VAL]).abs().max().item()) < 1e-3
+
+    assert got == [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233]
+
+
+def test_triton_heterogeneous_b256_single_launch() -> None:
+    """Run 256 distinct circuit topologies (incl. Rule 110, Fib, ALU, adders, DAGs) in 1 launch."""
+    weights = build_weights()
+    pw = prepare_triton_weights(weights, device="cuda")
+    rng = random.Random(20261230)
+
+    items: list[tuple[Circuit, list[int], dict[int, int] | None]] = [
+        (build_4bit_adder(), _int_to_bits(15, 4) + _int_to_bits(1, 4) + [0], None),
+        (build_8bit_adder(), _int_to_bits(0xAA, 8) + _int_to_bits(0x55, 8) + [1], None),
+        (build_4bit_alu(), _int_to_bits(11, 4) + _int_to_bits(6, 4) + [0, 0], None),
+        (build_8bit_fibonacci(), [], {8: 1}),
+        (build_rule110(24, periodic=True), [], {23: 1}),
+    ]
+    for idx in range(251):
+        n_in = rng.randint(4, 8)
+        n_gates = rng.randint(24, 96)
+        circ = fuzz_circuit(seed=5000 + idx, num_inputs=n_in, num_gates=n_gates, num_dffs=0, num_outputs=4)
+        inputs = [rng.randint(0, 1) for _ in range(n_in)]
+        items.append((circ, inputs, None))
+
+    batch = pack_heterogeneous_batch(items, pad_to=128, clk_pulse=0, dtype=torch.float32, as_torch=True, device="cuda")
+    assert batch.shape == (256, 128, 40)
+
+    num_steps = 17
+    out_buf = torch.empty_like(batch)
+    run_triton_persistent(batch, pw, num_steps=num_steps, out=out_buf)
+    torch.cuda.synchronize()
+
+    with profile(activities=[ProfilerActivity.CUDA]) as prof:
+        run_triton_persistent(batch, pw, num_steps=num_steps, out=out_buf)
+        torch.cuda.synchronize()
+
+    total_launches = sum(
+        int(evt.count)
+        for evt in prof.events()
+        if evt.device_type == torch.autograd.DeviceType.CUDA and evt.device_time_total > 0
+    )
+    assert total_launches == 1
+
+    ref = run_torch(batch, weights, num_steps=num_steps, dtype=torch.float32, device="cuda")
+    out_bits = decode_nodes_array(out_buf)
+    ref_bits = decode_nodes_array(ref)
+    np.testing.assert_array_equal(out_bits, ref_bits)
+    assert float((out_buf[..., CH_VAL] - ref[..., CH_VAL]).abs().max().item()) < 1e-3
+
+    # Verify oracle match on every pure combinational slot whose depth <= num_steps.
+    for b, (circ, inputs, dff_state) in enumerate(items):
+        if dff_state is None and len(circ.dff_ids) == 0 and num_steps >= circ.combinational_depth():
+            expected = evaluate_combinational_reference(circ, inputs)
+            assert out_bits[b, : circ.num_nodes].tolist() == expected

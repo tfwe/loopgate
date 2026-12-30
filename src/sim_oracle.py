@@ -231,12 +231,27 @@ class CircuitSimulator:
         self.state: list[int] = [0] * circuit.num_nodes
         self.reset()
 
-    def reset(self, inputs: Mapping[int, int] | Sequence[int] | None = None) -> list[int]:
-        """Reset all nodes (CONST1 -> 1, all others -> 0) and optionally set inputs."""
+    def reset(
+        self,
+        inputs: Mapping[int, int] | Sequence[int] | None = None,
+        *,
+        dff_state: Mapping[int, int] | None = None,
+    ) -> list[int]:
+        """Reset all nodes (CONST1 -> 1, all others -> 0) and optionally set inputs/DFFs."""
         self.state = [1 if n.gate_type == GateType.CONST1 else 0 for n in self.circuit.nodes]
+        if dff_state is not None:
+            self.set_dff_state(dff_state)
         if inputs is not None:
             self.set_inputs(inputs)
         return list(self.state)
+
+    def set_dff_state(self, dff_state: Mapping[int, int]) -> None:
+        """Assign binary values to DFF nodes by node-id mapping."""
+        dff_set = set(self.circuit.dff_ids)
+        for nid, val in dff_state.items():
+            if nid not in dff_set:
+                raise ValueError(f"Node {nid} is not a DFF node")
+            self.state[nid] = _validate_bit(val)
 
     def set_inputs(self, inputs: Mapping[int, int] | Sequence[int]) -> None:
         """Assign binary values to INPUT nodes by node-id mapping or ordered sequence."""
@@ -461,6 +476,89 @@ def build_4bit_shift_register() -> Circuit:
     q2 = b.add_dff(q1, name="q2")
     q3 = b.add_dff(q2, name="q3")
     return b.build(output_ids=[q0, q1, q2, q3], name="shift_register_4bit")
+
+
+def build_rule110(
+    cells: int = 24,
+    *,
+    periodic: bool = True,
+    name: str | None = None,
+) -> Circuit:
+    """Build a clocked Turing-complete Rule 110 elementary cellular automaton.
+
+    Uses 1 DFF + 4 combinational gates per cell:
+        next_i = (NOT(left) AND right) OR (center XOR right)
+    which implements the exact Rule 110 truth table (0b01101110).
+    For `cells=24, periodic=True`: 120 nodes (<= 128), combinational depth 3.
+    """
+    if cells < 3:
+        raise ValueError(f"cells must be >= 3, got {cells}")
+    max_cells = 25 if periodic else 25  # 5*25=125 <= 128; 5*25+1=126 <= 128
+    if cells > max_cells:
+        raise ValueError(f"cells must be <= {max_cells} to fit within 128 nodes, got {cells}")
+
+    b = CircuitBuilder()
+    dffs = [b.add_dff(0, name=f"c{i}") for i in range(cells)]
+    const0 = None if periodic else b.add_const0("bound0")
+
+    for i in range(cells):
+        if i == 0:
+            left = dffs[cells - 1] if periodic else const0
+        else:
+            left = dffs[i - 1]
+        center = dffs[i]
+        if i == cells - 1:
+            right = dffs[0] if periodic else const0
+        else:
+            right = dffs[i + 1]
+        assert left is not None and right is not None
+
+        nl = b.add_not(left, name=f"nl{i}")
+        an = b.add_and(nl, right, name=f"an{i}")
+        xr = b.add_xor(center, right, name=f"xr{i}")
+        nx = b.add_or(an, xr, name=f"nx{i}")
+        b.set_dff_input(dffs[i], nx)
+
+    return b.build(output_ids=dffs, name=name or f"rule110_{cells}")
+
+
+def build_8bit_fibonacci(name: str = "fibonacci_8bit") -> Circuit:
+    """Build a clocked 8-bit Fibonacci state machine (50 nodes, depth 14).
+
+    Registers A[0..7] (ids 0..7) and B[0..7] (ids 8..15) update synchronously:
+        A_next = B
+        B_next = (A + B) mod 256
+    Outputs (16): a0..a7, b0..b7 (LSB-first).
+    """
+    b = CircuitBuilder()
+    a_dffs = [b.add_dff(0, name=f"a{i}") for i in range(8)]
+    b_dffs = [b.add_dff(0, name=f"b{i}") for i in range(8)]
+
+    sum_ids: list[int] = []
+    # Bit 0: half-adder
+    s0 = b.add_xor(a_dffs[0], b_dffs[0], name="s0")
+    carry = b.add_and(a_dffs[0], b_dffs[0], name="c0")
+    sum_ids.append(s0)
+
+    # Bits 1..6: full-adders
+    for i in range(1, 7):
+        axb = b.add_xor(a_dffs[i], b_dffs[i], name=f"axb{i}")
+        s_i = b.add_xor(axb, carry, name=f"s{i}")
+        ab = b.add_and(a_dffs[i], b_dffs[i], name=f"ab{i}")
+        axb_c = b.add_and(axb, carry, name=f"axbc{i}")
+        carry = b.add_or(ab, axb_c, name=f"c{i}")
+        sum_ids.append(s_i)
+
+    # Bit 7: sum only (mod 256)
+    axb7 = b.add_xor(a_dffs[7], b_dffs[7], name="axb7")
+    s7 = b.add_xor(axb7, carry, name="s7")
+    sum_ids.append(s7)
+
+    for i in range(8):
+        b.set_dff_input(a_dffs[i], b_dffs[i])
+        b.set_dff_input(b_dffs[i], sum_ids[i])
+
+    return b.build(output_ids=[*a_dffs, *b_dffs], name=name)
 
 
 # ---------------------------------------------------------------------------

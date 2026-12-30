@@ -37,6 +37,8 @@ export const GATE_TYPE_TO_CH = Object.freeze(
 
 // FFN neuron pairs implementing tau(z) = ReLU(z) - ReLU(z - 1) -> CH_VAL.
 export const TAU_PAIR_INDICES = Object.freeze([6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26]);
+const IS_TAU_PAIR = new Uint8Array(D_FF);
+for (const idx of TAU_PAIR_INDICES) IS_TAU_PAIR[idx] = 1;
 
 // Scratch buffers for exact IEEE-754 float32 <-> binary16 bit conversion.
 const _f32Buf = new Float32Array(1);
@@ -148,6 +150,57 @@ export function weightAt(rawWeights, idx, noiseSigma = 0.0, noiseSeed = 1337, fp
     w = Math.fround(w + Math.fround(Math.fround(noiseSigma) * z));
   }
   return maybeQ16(w, fp16Sim);
+}
+
+/**
+ * Pre-materialize all 8,352 weights once per rollout (bit-exact with weightAt).
+ * Avoids repeating PCG/Box-Muller transcendental math across every node and loop step.
+ */
+export function materializeWeights(
+  weights,
+  { noiseSigma = 0.0, noiseSeed = 1337, fp16Sim = false } = {}
+) {
+  const raw = weights.raw;
+  const out = new Float32Array(raw.length);
+  for (let idx = 0; idx < raw.length; idx += 1) {
+    out[idx] = weightAt(raw, idx, noiseSigma, noiseSeed, fp16Sim);
+  }
+  return out;
+}
+
+function buildSparseMatrix(wFlat, offset, rows, cols) {
+  const rowLists = new Array(rows);
+  for (let r = 0; r < rows; r += 1) {
+    const base = offset + r * cols;
+    const idxs = [];
+    const vals = [];
+    for (let c = 0; c < cols; c += 1) {
+      const v = wFlat[base + c];
+      if (v !== 0.0) {
+        idxs.push(c);
+        vals.push(v);
+      }
+    }
+    rowLists[r] = { idxs: Int32Array.from(idxs), vals: Float32Array.from(vals) };
+  }
+  return rowLists;
+}
+
+function getCleanSparseCache(weights) {
+  if (weights._cleanSparse) return weights._cleanSparse;
+  const raw = weights.raw;
+  const off = weights.offsets;
+  const cache = {
+    wq: buildSparseMatrix(raw, off.w_q, D_ATTN, D_MODEL),
+    wk: buildSparseMatrix(raw, off.w_k, D_ATTN, D_MODEL),
+    wv: buildSparseMatrix(raw, off.w_v, D_ATTN, D_MODEL),
+    wo: buildSparseMatrix(raw, off.w_o, D_MODEL, D_ATTN),
+    w1: buildSparseMatrix(raw, off.w1, D_FF, D_MODEL),
+    w2: buildSparseMatrix(raw, off.w2, D_MODEL, D_FF),
+    b1: raw.subarray(off.b1, off.b1 + D_FF),
+  };
+  weights._cleanSparse = cache;
+  return cache;
 }
 
 /**
@@ -470,28 +523,49 @@ export function computeTauMargins(
   attnProbs,
   numNodes,
   weights,
-  { noiseSigma = 0.0, noiseSeed = 1337, fp16Sim = false } = {}
+  { noiseSigma = 0.0, noiseSeed = 1337, fp16Sim = false, wFlat = null } = {}
 ) {
-  const raw = weights.raw;
+  const wf = wFlat || materializeWeights(weights, { noiseSigma, noiseSeed, fp16Sim });
   const offV = weights.offsets.w_v;
   const offO = weights.offsets.w_o;
   const offW1 = weights.offsets.w1;
   const offB1 = weights.offsets.b1;
+  const useSparse = noiseSigma === 0.0 && !fp16Sim && !wFlat;
+  const sp = useSparse ? getCleanSparseCache(weights) : null;
 
   // Compute v_all for all nodes: shape (numNodes, D_ATTN)
   const vAll = new Float32Array(numNodes * D_ATTN);
   for (let i = 0; i < numNodes; i += 1) {
     const hBase = i * D_MODEL;
     const vBase = i * D_ATTN;
-    for (let row = 0; row < D_ATTN; row += 1) {
-      let acc = 0.0;
-      const wBase = offV + row * D_MODEL;
-      for (let d = 0; d < D_MODEL; d += 1) {
-        const hv = maybeQ16(hState[hBase + d], fp16Sim);
-        const wv = weightAt(raw, wBase + d, noiseSigma, noiseSeed, fp16Sim);
-        acc = maybeQ16(acc + maybeQ16(hv * wv, fp16Sim), fp16Sim);
+    if (sp) {
+      for (let row = 0; row < D_ATTN; row += 1) {
+        const { idxs, vals } = sp.wv[row];
+        let acc = 0.0;
+        for (let t = 0; t < idxs.length; t += 1) {
+          acc = Math.fround(acc + Math.fround(hState[hBase + idxs[t]] * vals[t]));
+        }
+        vAll[vBase + row] = acc;
       }
-      vAll[vBase + row] = acc;
+    } else if (!fp16Sim) {
+      for (let row = 0; row < D_ATTN; row += 1) {
+        let acc = 0.0;
+        const wBase = offV + row * D_MODEL;
+        for (let d = 0; d < D_MODEL; d += 1) {
+          acc = Math.fround(acc + Math.fround(hState[hBase + d] * wf[wBase + d]));
+        }
+        vAll[vBase + row] = acc;
+      }
+    } else {
+      for (let row = 0; row < D_ATTN; row += 1) {
+        let acc = 0.0;
+        const wBase = offV + row * D_MODEL;
+        for (let d = 0; d < D_MODEL; d += 1) {
+          const hv = quantizeF16(hState[hBase + d]);
+          acc = quantizeF16(acc + quantizeF16(hv * wf[wBase + d]));
+        }
+        vAll[vBase + row] = acc;
+      }
     }
   }
 
@@ -507,35 +581,72 @@ export function computeTauMargins(
       const cBase = head * D_HEAD;
       for (let j = 0; j < numNodes; j += 1) {
         const p = attnProbs[pBase + j];
+        if (p === 0.0) continue;
         const vBase = j * D_ATTN + cBase;
-        for (let hd = 0; hd < D_HEAD; hd += 1) {
-          ctx[cBase + hd] = maybeQ16(
-            ctx[cBase + hd] + maybeQ16(p * vAll[vBase + hd], fp16Sim),
-            fp16Sim
-          );
+        if (!fp16Sim) {
+          for (let hd = 0; hd < D_HEAD; hd += 1) {
+            ctx[cBase + hd] = Math.fround(ctx[cBase + hd] + Math.fround(p * vAll[vBase + hd]));
+          }
+        } else {
+          for (let hd = 0; hd < D_HEAD; hd += 1) {
+            ctx[cBase + hd] = quantizeF16(ctx[cBase + hd] + quantizeF16(p * vAll[vBase + hd]));
+          }
         }
       }
     }
 
     const hBase = i * D_MODEL;
-    for (let d = 0; d < D_MODEL; d += 1) {
-      let acc = 0.0;
-      const oBase = offO + d * D_ATTN;
-      for (let c = 0; c < D_ATTN; c += 1) {
-        const wo = weightAt(raw, oBase + c, noiseSigma, noiseSeed, fp16Sim);
-        acc = maybeQ16(acc + maybeQ16(ctx[c] * wo, fp16Sim), fp16Sim);
+    if (sp) {
+      for (let d = 0; d < D_MODEL; d += 1) {
+        const { idxs, vals } = sp.wo[d];
+        let acc = 0.0;
+        for (let t = 0; t < idxs.length; t += 1) {
+          acc = Math.fround(acc + Math.fround(ctx[idxs[t]] * vals[t]));
+        }
+        hMid[d] = Math.fround(hState[hBase + d] + acc);
       }
-      const hv = maybeQ16(hState[hBase + d], fp16Sim);
-      hMid[d] = maybeQ16(hv + acc, fp16Sim);
+    } else if (!fp16Sim) {
+      for (let d = 0; d < D_MODEL; d += 1) {
+        let acc = 0.0;
+        const oBase = offO + d * D_ATTN;
+        for (let c = 0; c < D_ATTN; c += 1) {
+          acc = Math.fround(acc + Math.fround(ctx[c] * wf[oBase + c]));
+        }
+        hMid[d] = Math.fround(hState[hBase + d] + acc);
+      }
+    } else {
+      for (let d = 0; d < D_MODEL; d += 1) {
+        let acc = 0.0;
+        const oBase = offO + d * D_ATTN;
+        for (let c = 0; c < D_ATTN; c += 1) {
+          acc = quantizeF16(acc + quantizeF16(ctx[c] * wf[oBase + c]));
+        }
+        hMid[d] = quantizeF16(quantizeF16(hState[hBase + d]) + acc);
+      }
     }
 
     let nodeMin = Number.POSITIVE_INFINITY;
-    for (const pairIdx of TAU_PAIR_INDICES) {
-      let z = weightAt(raw, offB1 + pairIdx, noiseSigma, noiseSeed, fp16Sim);
-      const w1Base = offW1 + pairIdx * D_MODEL;
-      for (let d = 0; d < D_MODEL; d += 1) {
-        const w1v = weightAt(raw, w1Base + d, noiseSigma, noiseSeed, fp16Sim);
-        z = maybeQ16(z + maybeQ16(hMid[d] * w1v, fp16Sim), fp16Sim);
+    for (let tIdx = 0; tIdx < TAU_PAIR_INDICES.length; tIdx += 1) {
+      const pairIdx = TAU_PAIR_INDICES[tIdx];
+      let z;
+      if (sp) {
+        z = sp.b1[pairIdx];
+        const { idxs, vals } = sp.w1[pairIdx];
+        for (let t = 0; t < idxs.length; t += 1) {
+          z = Math.fround(z + Math.fround(hMid[idxs[t]] * vals[t]));
+        }
+      } else if (!fp16Sim) {
+        z = wf[offB1 + pairIdx];
+        const w1Base = offW1 + pairIdx * D_MODEL;
+        for (let d = 0; d < D_MODEL; d += 1) {
+          z = Math.fround(z + Math.fround(hMid[d] * wf[w1Base + d]));
+        }
+      } else {
+        z = wf[offB1 + pairIdx];
+        const w1Base = offW1 + pairIdx * D_MODEL;
+        for (let d = 0; d < D_MODEL; d += 1) {
+          z = quantizeF16(z + quantizeF16(hMid[d] * wf[w1Base + d]));
+        }
       }
       const margin = tauBandMargin(z);
       if (margin < nodeMin) nodeMin = margin;
@@ -556,9 +667,16 @@ export function stepJS(
   hIn,
   numNodes,
   weights,
-  { attnScale = ATTN_SCALE, noiseSigma = 0.0, noiseSeed = 1337, fp16Sim = false } = {}
+  {
+    attnScale = ATTN_SCALE,
+    noiseSigma = 0.0,
+    noiseSeed = 1337,
+    fp16Sim = false,
+    wFlat = null,
+    computeMargins = true,
+  } = {}
 ) {
-  const raw = weights.raw;
+  const wf = wFlat || materializeWeights(weights, { noiseSigma, noiseSeed, fp16Sim });
   const offQ = weights.offsets.w_q;
   const offK = weights.offsets.w_k;
   const offV = weights.offsets.w_v;
@@ -566,10 +684,14 @@ export function stepJS(
   const offW1 = weights.offsets.w1;
   const offB1 = weights.offsets.b1;
   const offW2 = weights.offsets.w2;
+  const useSparse = noiseSigma === 0.0 && !fp16Sim && !wFlat;
+  const sp = useSparse ? getCleanSparseCache(weights) : null;
 
-  const hQ = new Float32Array(numNodes * D_MODEL);
-  for (let i = 0; i < numNodes * D_MODEL; i += 1) {
-    hQ[i] = maybeQ16(hIn[i], fp16Sim);
+  const hQ = fp16Sim ? new Float32Array(numNodes * D_MODEL) : hIn;
+  if (fp16Sim) {
+    for (let i = 0; i < numNodes * D_MODEL; i += 1) {
+      hQ[i] = quantizeF16(hIn[i]);
+    }
   }
 
   const qAll = new Float32Array(numNodes * D_ATTN);
@@ -577,72 +699,150 @@ export function stepJS(
   const vAll = new Float32Array(numNodes * D_ATTN);
   const attnProbs = new Float32Array(N_HEADS * numNodes * numNodes);
   const ctxAll = new Float32Array(numNodes * D_ATTN);
+  const scores = new Float32Array(numNodes);
+  const exps = new Float32Array(numNodes);
 
-  const scaleF = maybeQ16(attnScale, fp16Sim);
+  const scaleF = fp16Sim ? quantizeF16(attnScale) : Math.fround(attnScale);
 
-  // Project Q, K, V once using the exact same w_at sequence as shader.wgsl.
+  // Project Q, K, V once and compute softmax attention per head.
   for (let head = 0; head < N_HEADS; head += 1) {
     const rowBase = head * D_HEAD;
     for (let i = 0; i < numNodes; i += 1) {
       const hBase = i * D_MODEL;
-      for (let hd = 0; hd < D_HEAD; hd += 1) {
-        const row = rowBase + hd;
-        let qAcc = 0.0;
-        let kAcc = 0.0;
-        let vAcc = 0.0;
-        const qOff = offQ + row * D_MODEL;
-        const kOff = offK + row * D_MODEL;
-        const vOff = offV + row * D_MODEL;
-
-        for (let d = 0; d < D_MODEL; d += 1) {
-          const hv = hQ[hBase + d];
-          qAcc = maybeQ16(qAcc + maybeQ16(hv * weightAt(raw, qOff + d, noiseSigma, noiseSeed, fp16Sim), fp16Sim), fp16Sim);
-          kAcc = maybeQ16(kAcc + maybeQ16(hv * weightAt(raw, kOff + d, noiseSigma, noiseSeed, fp16Sim), fp16Sim), fp16Sim);
-          vAcc = maybeQ16(vAcc + maybeQ16(hv * weightAt(raw, vOff + d, noiseSigma, noiseSeed, fp16Sim), fp16Sim), fp16Sim);
+      const outBase = i * D_ATTN + rowBase;
+      if (sp) {
+        for (let hd = 0; hd < D_HEAD; hd += 1) {
+          const row = rowBase + hd;
+          let qAcc = 0.0;
+          const qr = sp.wq[row];
+          for (let t = 0; t < qr.idxs.length; t += 1) {
+            qAcc = Math.fround(qAcc + Math.fround(hQ[hBase + qr.idxs[t]] * qr.vals[t]));
+          }
+          let kAcc = 0.0;
+          const kr = sp.wk[row];
+          for (let t = 0; t < kr.idxs.length; t += 1) {
+            kAcc = Math.fround(kAcc + Math.fround(hQ[hBase + kr.idxs[t]] * kr.vals[t]));
+          }
+          let vAcc = 0.0;
+          const vr = sp.wv[row];
+          for (let t = 0; t < vr.idxs.length; t += 1) {
+            vAcc = Math.fround(vAcc + Math.fround(hQ[hBase + vr.idxs[t]] * vr.vals[t]));
+          }
+          qAll[outBase + hd] = qAcc;
+          kAll[outBase + hd] = kAcc;
+          vAll[outBase + hd] = vAcc;
         }
-
-        const outIdx = i * D_ATTN + row;
-        qAll[outIdx] = qAcc;
-        kAll[outIdx] = kAcc;
-        vAll[outIdx] = vAcc;
+      } else if (!fp16Sim) {
+        for (let hd = 0; hd < D_HEAD; hd += 1) {
+          const row = rowBase + hd;
+          let qAcc = 0.0;
+          let kAcc = 0.0;
+          let vAcc = 0.0;
+          const qOff = offQ + row * D_MODEL;
+          const kOff = offK + row * D_MODEL;
+          const vOff = offV + row * D_MODEL;
+          for (let d = 0; d < D_MODEL; d += 1) {
+            const hv = hQ[hBase + d];
+            qAcc = Math.fround(qAcc + Math.fround(hv * wf[qOff + d]));
+            kAcc = Math.fround(kAcc + Math.fround(hv * wf[kOff + d]));
+            vAcc = Math.fround(vAcc + Math.fround(hv * wf[vOff + d]));
+          }
+          qAll[outBase + hd] = qAcc;
+          kAll[outBase + hd] = kAcc;
+          vAll[outBase + hd] = vAcc;
+        }
+      } else {
+        for (let hd = 0; hd < D_HEAD; hd += 1) {
+          const row = rowBase + hd;
+          let qAcc = 0.0;
+          let kAcc = 0.0;
+          let vAcc = 0.0;
+          const qOff = offQ + row * D_MODEL;
+          const kOff = offK + row * D_MODEL;
+          const vOff = offV + row * D_MODEL;
+          for (let d = 0; d < D_MODEL; d += 1) {
+            const hv = hQ[hBase + d];
+            qAcc = quantizeF16(qAcc + quantizeF16(hv * wf[qOff + d]));
+            kAcc = quantizeF16(kAcc + quantizeF16(hv * wf[kOff + d]));
+            vAcc = quantizeF16(vAcc + quantizeF16(hv * wf[vOff + d]));
+          }
+          qAll[outBase + hd] = qAcc;
+          kAll[outBase + hd] = kAcc;
+          vAll[outBase + hd] = vAcc;
+        }
       }
     }
 
-    // Softmax attention per query node.
-    const scores = new Float32Array(numNodes);
     for (let i = 0; i < numNodes; i += 1) {
       const qBase = i * D_ATTN + rowBase;
       let maxScore = -1e30;
-      for (let j = 0; j < numNodes; j += 1) {
-        const kBase = j * D_ATTN + rowBase;
-        let dot = 0.0;
-        for (let hd = 0; hd < D_HEAD; hd += 1) {
-          dot = maybeQ16(dot + maybeQ16(qAll[qBase + hd] * kAll[kBase + hd], fp16Sim), fp16Sim);
+      if (!fp16Sim) {
+        const q0 = qAll[qBase], q1 = qAll[qBase + 1], q2 = qAll[qBase + 2], q3 = qAll[qBase + 3];
+        const q4 = qAll[qBase + 4], q5 = qAll[qBase + 5], q6 = qAll[qBase + 6], q7 = qAll[qBase + 7];
+        for (let j = 0; j < numNodes; j += 1) {
+          const kBase = j * D_ATTN + rowBase;
+          let dot = Math.fround(q0 * kAll[kBase]);
+          dot = Math.fround(dot + Math.fround(q1 * kAll[kBase + 1]));
+          dot = Math.fround(dot + Math.fround(q2 * kAll[kBase + 2]));
+          dot = Math.fround(dot + Math.fround(q3 * kAll[kBase + 3]));
+          dot = Math.fround(dot + Math.fround(q4 * kAll[kBase + 4]));
+          dot = Math.fround(dot + Math.fround(q5 * kAll[kBase + 5]));
+          dot = Math.fround(dot + Math.fround(q6 * kAll[kBase + 6]));
+          dot = Math.fround(dot + Math.fround(q7 * kAll[kBase + 7]));
+          const s = Math.fround(dot * scaleF);
+          scores[j] = s;
+          if (s > maxScore) maxScore = s;
         }
-        const s = maybeQ16(dot * scaleF, fp16Sim);
-        scores[j] = s;
-        if (s > maxScore) maxScore = s;
-      }
 
-      let sumExp = 0.0;
-      const exps = new Float32Array(numNodes);
-      for (let j = 0; j < numNodes; j += 1) {
-        const e = maybeQ16(Math.exp(maybeQ16(scores[j] - maxScore, fp16Sim)), fp16Sim);
-        exps[j] = e;
-        sumExp = maybeQ16(sumExp + e, fp16Sim);
-      }
+        let sumExp = 0.0;
+        for (let j = 0; j < numNodes; j += 1) {
+          const diff = Math.fround(scores[j] - maxScore);
+          const e = diff < -88.0 ? 0.0 : Math.fround(Math.exp(diff));
+          exps[j] = e;
+          sumExp = Math.fround(sumExp + e);
+        }
 
-      const attnRow = (head * numNodes + i) * numNodes;
-      const cBase = i * D_ATTN + rowBase;
-      for (let j = 0; j < numNodes; j += 1) {
-        const p = maybeQ16(exps[j] / sumExp, fp16Sim);
-        attnProbs[attnRow + j] = p;
-        const vBase = j * D_ATTN + rowBase;
-        for (let hd = 0; hd < D_HEAD; hd += 1) {
-          ctxAll[cBase + hd] = maybeQ16(
-            ctxAll[cBase + hd] + maybeQ16(p * vAll[vBase + hd], fp16Sim),
-            fp16Sim
-          );
+        const attnRow = (head * numNodes + i) * numNodes;
+        const cBase = i * D_ATTN + rowBase;
+        for (let j = 0; j < numNodes; j += 1) {
+          const p = Math.fround(exps[j] / sumExp);
+          attnProbs[attnRow + j] = p;
+          if (p === 0.0) continue;
+          const vBase = j * D_ATTN + rowBase;
+          for (let hd = 0; hd < D_HEAD; hd += 1) {
+            ctxAll[cBase + hd] = Math.fround(ctxAll[cBase + hd] + Math.fround(p * vAll[vBase + hd]));
+          }
+        }
+      } else {
+        for (let j = 0; j < numNodes; j += 1) {
+          const kBase = j * D_ATTN + rowBase;
+          let dot = 0.0;
+          for (let hd = 0; hd < D_HEAD; hd += 1) {
+            dot = quantizeF16(dot + quantizeF16(qAll[qBase + hd] * kAll[kBase + hd]));
+          }
+          const s = quantizeF16(dot * scaleF);
+          scores[j] = s;
+          if (s > maxScore) maxScore = s;
+        }
+
+        let sumExp = 0.0;
+        for (let j = 0; j < numNodes; j += 1) {
+          const e = quantizeF16(Math.exp(quantizeF16(scores[j] - maxScore)));
+          exps[j] = e;
+          sumExp = quantizeF16(sumExp + e);
+        }
+
+        const attnRow = (head * numNodes + i) * numNodes;
+        const cBase = i * D_ATTN + rowBase;
+        for (let j = 0; j < numNodes; j += 1) {
+          const p = quantizeF16(exps[j] / sumExp);
+          attnProbs[attnRow + j] = p;
+          const vBase = j * D_ATTN + rowBase;
+          for (let hd = 0; hd < D_HEAD; hd += 1) {
+            ctxAll[cBase + hd] = quantizeF16(
+              ctxAll[cBase + hd] + quantizeF16(p * vAll[vBase + hd])
+            );
+          }
         }
       }
     }
@@ -652,49 +852,129 @@ export function stepJS(
   const hOut = new Float32Array(numNodes * D_MODEL);
   const hMid = new Float32Array(D_MODEL);
   const ffHid = new Float32Array(D_FF);
-  const nodeMargins = new Array(numNodes);
+  const nodeMargins = computeMargins ? new Array(numNodes) : null;
   let minTauMargin = Number.POSITIVE_INFINITY;
 
   for (let i = 0; i < numNodes; i += 1) {
     const hBase = i * D_MODEL;
     const cBase = i * D_ATTN;
-    for (let d = 0; d < D_MODEL; d += 1) {
-      let acc = 0.0;
-      const oOff = offO + d * D_ATTN;
-      for (let c = 0; c < D_ATTN; c += 1) {
-        acc = maybeQ16(acc + maybeQ16(ctxAll[cBase + c] * weightAt(raw, oOff + c, noiseSigma, noiseSeed, fp16Sim), fp16Sim), fp16Sim);
-      }
-      hMid[d] = maybeQ16(hQ[hBase + d] + acc, fp16Sim);
-    }
-
-    let nodeMin = Number.POSITIVE_INFINITY;
-    for (let m = 0; m < D_FF; m += 1) {
-      let acc = weightAt(raw, offB1 + m, noiseSigma, noiseSeed, fp16Sim);
-      const w1Off = offW1 + m * D_MODEL;
+    if (sp) {
       for (let d = 0; d < D_MODEL; d += 1) {
-        acc = maybeQ16(acc + maybeQ16(hMid[d] * weightAt(raw, w1Off + d, noiseSigma, noiseSeed, fp16Sim), fp16Sim), fp16Sim);
+        const { idxs, vals } = sp.wo[d];
+        let acc = 0.0;
+        for (let t = 0; t < idxs.length; t += 1) {
+          acc = Math.fround(acc + Math.fround(ctxAll[cBase + idxs[t]] * vals[t]));
+        }
+        hMid[d] = Math.fround(hQ[hBase + d] + acc);
       }
-      if (TAU_PAIR_INDICES.includes(m)) {
-        const margin = tauBandMargin(acc);
-        if (margin < nodeMin) nodeMin = margin;
-      }
-      ffHid[m] = acc > 0.0 ? acc : 0.0;
-    }
 
-    nodeMargins[i] = nodeMin;
-    if (nodeMin < minTauMargin) minTauMargin = nodeMin;
-
-    for (let d = 0; d < D_MODEL; d += 1) {
-      let acc = 0.0;
-      const w2Off = offW2 + d * D_FF;
+      let nodeMin = Number.POSITIVE_INFINITY;
       for (let m = 0; m < D_FF; m += 1) {
-        acc = maybeQ16(acc + maybeQ16(ffHid[m] * weightAt(raw, w2Off + m, noiseSigma, noiseSeed, fp16Sim), fp16Sim), fp16Sim);
+        let acc = sp.b1[m];
+        const { idxs, vals } = sp.w1[m];
+        for (let t = 0; t < idxs.length; t += 1) {
+          acc = Math.fround(acc + Math.fround(hMid[idxs[t]] * vals[t]));
+        }
+        if (computeMargins && IS_TAU_PAIR[m]) {
+          const margin = tauBandMargin(acc);
+          if (margin < nodeMin) nodeMin = margin;
+        }
+        ffHid[m] = acc > 0.0 ? acc : 0.0;
       }
-      hOut[hBase + d] = maybeQ16(hMid[d] + acc, fp16Sim);
+      if (computeMargins) {
+        nodeMargins[i] = nodeMin;
+        if (nodeMin < minTauMargin) minTauMargin = nodeMin;
+      }
+
+      for (let d = 0; d < D_MODEL; d += 1) {
+        const { idxs, vals } = sp.w2[d];
+        let acc = 0.0;
+        for (let t = 0; t < idxs.length; t += 1) {
+          acc = Math.fround(acc + Math.fround(ffHid[idxs[t]] * vals[t]));
+        }
+        hOut[hBase + d] = Math.fround(hMid[d] + acc);
+      }
+    } else if (!fp16Sim) {
+      for (let d = 0; d < D_MODEL; d += 1) {
+        let acc = 0.0;
+        const oOff = offO + d * D_ATTN;
+        for (let c = 0; c < D_ATTN; c += 1) {
+          acc = Math.fround(acc + Math.fround(ctxAll[cBase + c] * wf[oOff + c]));
+        }
+        hMid[d] = Math.fround(hQ[hBase + d] + acc);
+      }
+
+      let nodeMin = Number.POSITIVE_INFINITY;
+      for (let m = 0; m < D_FF; m += 1) {
+        let acc = wf[offB1 + m];
+        const w1Off = offW1 + m * D_MODEL;
+        for (let d = 0; d < D_MODEL; d += 1) {
+          acc = Math.fround(acc + Math.fround(hMid[d] * wf[w1Off + d]));
+        }
+        if (computeMargins && IS_TAU_PAIR[m]) {
+          const margin = tauBandMargin(acc);
+          if (margin < nodeMin) nodeMin = margin;
+        }
+        ffHid[m] = acc > 0.0 ? acc : 0.0;
+      }
+      if (computeMargins) {
+        nodeMargins[i] = nodeMin;
+        if (nodeMin < minTauMargin) minTauMargin = nodeMin;
+      }
+
+      for (let d = 0; d < D_MODEL; d += 1) {
+        let acc = 0.0;
+        const w2Off = offW2 + d * D_FF;
+        for (let m = 0; m < D_FF; m += 1) {
+          acc = Math.fround(acc + Math.fround(ffHid[m] * wf[w2Off + m]));
+        }
+        hOut[hBase + d] = Math.fround(hMid[d] + acc);
+      }
+    } else {
+      for (let d = 0; d < D_MODEL; d += 1) {
+        let acc = 0.0;
+        const oOff = offO + d * D_ATTN;
+        for (let c = 0; c < D_ATTN; c += 1) {
+          acc = quantizeF16(acc + quantizeF16(ctxAll[cBase + c] * wf[oOff + c]));
+        }
+        hMid[d] = quantizeF16(hQ[hBase + d] + acc);
+      }
+
+      let nodeMin = Number.POSITIVE_INFINITY;
+      for (let m = 0; m < D_FF; m += 1) {
+        let acc = wf[offB1 + m];
+        const w1Off = offW1 + m * D_MODEL;
+        for (let d = 0; d < D_MODEL; d += 1) {
+          acc = quantizeF16(acc + quantizeF16(hMid[d] * wf[w1Off + d]));
+        }
+        if (computeMargins && IS_TAU_PAIR[m]) {
+          const margin = tauBandMargin(acc);
+          if (margin < nodeMin) nodeMin = margin;
+        }
+        ffHid[m] = acc > 0.0 ? acc : 0.0;
+      }
+      if (computeMargins) {
+        nodeMargins[i] = nodeMin;
+        if (nodeMin < minTauMargin) minTauMargin = nodeMin;
+      }
+
+      for (let d = 0; d < D_MODEL; d += 1) {
+        let acc = 0.0;
+        const w2Off = offW2 + d * D_FF;
+        for (let m = 0; m < D_FF; m += 1) {
+          acc = quantizeF16(acc + quantizeF16(ffHid[m] * wf[w2Off + m]));
+        }
+        hOut[hBase + d] = quantizeF16(hMid[d] + acc);
+      }
     }
   }
 
-  return { hOut, attnProbs, minTauMargin, nodeMargins };
+  return {
+    hOut,
+    attnProbs,
+    minTauMargin: computeMargins ? minTauMargin : 1.5,
+    nodeMargins: nodeMargins || [],
+  };
 }
 
 export function runJS(x, numNodes, weights, numSteps, opts = {}) {
@@ -703,9 +983,16 @@ export function runJS(x, numNodes, weights, numSteps, opts = {}) {
     noiseSigma = 0.0,
     noiseSeed = 1337,
     fp16Sim = false,
+    wFlat = null,
+    computeMargins = true,
   } = opts;
 
   const t0 = performance.now();
+  const useCachedSparse = noiseSigma === 0.0 && !fp16Sim && !wFlat;
+  const effectiveWFlat = useCachedSparse
+    ? null
+    : (wFlat || materializeWeights(weights, { noiseSigma, noiseSeed, fp16Sim }));
+
   let h = applyLinear(x, numNodes, weights.w_embed, D_MODEL, D_IN);
   const trace = [new Float32Array(h)];
   const attnTrace = [];
@@ -713,12 +1000,21 @@ export function runJS(x, numNodes, weights, numSteps, opts = {}) {
   let minTauMargin = Number.POSITIVE_INFINITY;
 
   for (let s = 0; s < numSteps; s += 1) {
-    const res = stepJS(h, numNodes, weights, { attnScale, noiseSigma, noiseSeed, fp16Sim });
+    const res = stepJS(h, numNodes, weights, {
+      attnScale,
+      noiseSigma,
+      noiseSeed,
+      fp16Sim,
+      wFlat: effectiveWFlat,
+      computeMargins,
+    });
     h = res.hOut;
     trace.push(new Float32Array(h));
     attnTrace.push(res.attnProbs);
-    stepMargins.push({ minMargin: res.minTauMargin, nodeMargins: res.nodeMargins });
-    if (res.minTauMargin < minTauMargin) minTauMargin = res.minTauMargin;
+    if (computeMargins) {
+      stepMargins.push({ minMargin: res.minTauMargin, nodeMargins: res.nodeMargins });
+      if (res.minTauMargin < minTauMargin) minTauMargin = res.minTauMargin;
+    }
   }
 
   const y = applyLinear(h, numNodes, weights.w_out, D_OUT, D_MODEL);
@@ -729,9 +1025,84 @@ export function runJS(x, numNodes, weights, numSteps, opts = {}) {
     trace,
     attnTrace,
     stepMargins,
-    minTauMargin: numSteps > 0 ? minTauMargin : 1.5,
+    minTauMargin: numSteps > 0 && computeMargins ? minTauMargin : 1.5,
     computeMs,
     backend: 'js-f32',
+  };
+}
+
+/**
+ * Execute `numCycles` clocked cycles (each: `settleSteps` at clk=0 + 1 capture at clk=1).
+ * Pre-materializes weights once for JS fallback and computes exact tau(z) margins on capture ticks.
+ */
+export async function runClockedCycles(
+  engine,
+  h0,
+  circuit,
+  numCycles,
+  {
+    settleSteps = 1,
+    noiseSigma = 0.0,
+    noiseSeed = 1337,
+    fp16Sim = false,
+    forceJS = false,
+  } = {}
+) {
+  const numNodes = circuit.num_nodes;
+  const effSettle = Math.max(1, settleSteps);
+  const useJS = !engine.webgpuAvailable || forceJS;
+  const wFlat = useJS && (noiseSigma !== 0.0 || fp16Sim)
+    ? materializeWeights(engine.weights, { noiseSigma, noiseSeed, fp16Sim })
+    : null;
+
+  let h = setClkPulse(h0, numNodes, 0);
+  const states = [new Float32Array(h)];
+  const captureAttn = [];
+  const cycleMargins = [];
+  let minTauMargin = Number.POSITIVE_INFINITY;
+  let totalMs = 0.0;
+  let backend = useJS ? 'js-f32' : 'webgpu-f32';
+
+  for (let c = 0; c < numCycles; c += 1) {
+    const settleRes = await engine.runSteps(setClkPulse(h, numNodes, 0), numNodes, effSettle, {
+      noiseSigma,
+      noiseSeed,
+      fp16Sim,
+      forceJS,
+      wFlat,
+      computeMargins: false,
+    });
+    const capRes = await engine.runSteps(
+      setClkPulse(settleRes.trace[effSettle], numNodes, 1),
+      numNodes,
+      1,
+      {
+        noiseSigma,
+        noiseSeed,
+        fp16Sim,
+        forceJS,
+        wFlat,
+        computeMargins: true,
+      }
+    );
+
+    h = setClkPulse(capRes.trace[1], numNodes, 0);
+    states.push(new Float32Array(h));
+    captureAttn.push(capRes.attnTrace[0]);
+    const marginObj = capRes.stepMargins[0] || { minMargin: capRes.minTauMargin, nodeMargins: [] };
+    cycleMargins.push(marginObj);
+    if (marginObj.minMargin < minTauMargin) minTauMargin = marginObj.minMargin;
+    totalMs += settleRes.computeMs + capRes.computeMs;
+    backend = capRes.backend;
+  }
+
+  return {
+    states,
+    captureAttn,
+    cycleMargins,
+    minTauMargin: Number.isFinite(minTauMargin) ? minTauMargin : 1.5,
+    computeMs: totalMs,
+    backend,
   };
 }
 
@@ -840,6 +1211,8 @@ export class LoopgateEngine {
       noiseSeed = 1337,
       fp16Sim = false,
       forceJS = false,
+      wFlat = null,
+      computeMargins = true,
     } = opts;
 
     if (!this.webgpuAvailable || !this.device || !this.pipeline || forceJS) {
@@ -848,6 +1221,8 @@ export class LoopgateEngine {
         noiseSigma,
         noiseSeed,
         fp16Sim,
+        wFlat,
+        computeMargins,
       });
     }
 
@@ -979,20 +1354,27 @@ export class LoopgateEngine {
       const stepMargins = [];
       let minTauMargin = Number.POSITIVE_INFINITY;
 
+      const effectiveWFlat = computeMargins
+        ? (wFlat || (noiseSigma === 0.0 && !fp16Sim ? null : materializeWeights(this.weights, { noiseSigma, noiseSeed, fp16Sim })))
+        : null;
+
       for (let s = 0; s < numSteps; s += 1) {
         const hSlice = traceMapped.slice(s * stateStride, s * stateStride + stateBytes);
         const aSlice = attnMapped.slice(s * attnStride, s * attnStride + attnBytes);
         const hArr = new Float32Array(hSlice.buffer);
         const aArr = new Float32Array(aSlice.buffer);
-        const m = computeTauMargins(trace[s], aArr, numNodes, this.weights, {
-          noiseSigma,
-          noiseSeed,
-          fp16Sim,
-        });
         trace.push(hArr);
         attnTrace.push(aArr);
-        stepMargins.push(m);
-        if (m.minMargin < minTauMargin) minTauMargin = m.minMargin;
+        if (computeMargins) {
+          const m = computeTauMargins(trace[s], aArr, numNodes, this.weights, {
+            noiseSigma,
+            noiseSeed,
+            fp16Sim,
+            wFlat: effectiveWFlat,
+          });
+          stepMargins.push(m);
+          if (m.minMargin < minTauMargin) minTauMargin = m.minMargin;
+        }
       }
 
       traceReadBuf.unmap();
@@ -1005,7 +1387,7 @@ export class LoopgateEngine {
         trace,
         attnTrace,
         stepMargins,
-        minTauMargin,
+        minTauMargin: computeMargins && Number.isFinite(minTauMargin) ? minTauMargin : 1.5,
         computeMs,
         backend: 'webgpu-f32',
       };
@@ -1017,6 +1399,8 @@ export class LoopgateEngine {
         noiseSigma,
         noiseSeed,
         fp16Sim,
+        wFlat,
+        computeMargins,
       });
     } finally {
       cleanupBuffers();

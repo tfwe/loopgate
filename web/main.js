@@ -1,4 +1,4 @@
-// Interactive single-page visualizer controller for loopgate Phase 4.
+// Interactive single-page visualizer controller for loopgate.
 // Plain ES module, zero build step, reads artifacts/weights.bin + model_meta.json
 // + golden_trace.json directly from a static HTTP server.
 
@@ -19,22 +19,60 @@ import {
   oracleCombinationalTrace,
   oracleInitState,
   oracleTick,
+  runClockedCycles,
   setCircuitInputs,
   setClkPulse,
 } from './engine.js';
+import { CUSTOM_PRESETS, LogicCompileError, compileLogicDSL } from './compiler.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OP_NAMES = ['ADD', 'AND', 'OR', 'XOR'];
 const CIRCUIT_TITLES = {
+  rule110_24: 'Rule 110 (24-cell Turing-Complete CA)',
+  fibonacci_8bit: '8-bit Fibonacci State Machine (0 → 233)',
+  custom: 'Custom Logic Compiler (Same 33.4 KB Weights)',
   adder_4bit: '4-bit Ripple-Carry Adder',
   alu_4bit: '4-bit ALU (ADD / AND / OR / XOR)',
   shift_register_4bit: '4-bit Clocked Shift Register',
 };
 
+const CIRCUIT_SUBTITLES = {
+  rule110_24: 'Same frozen 33.4 KB weights. Click row 0 cells to flip initial seeds, scrub generations, or drag σ to melt the fractal.',
+  fibonacci_8bit: 'Clocked 8-bit adder + A/B DFF registers executing A←B, B←(A+B) mod 256 on the exact same unmodified transformer.',
+  custom: 'Edit boolean or sequential equations below and compile straight into tokens for the same frozen 8,352-weight block.',
+  adder_4bit: 'Hover or click any gate node to inspect its 7-bit bipolar address and live attention routing arcs.',
+  alu_4bit: 'Hover or click any gate node to inspect its 7-bit bipolar address and live attention routing arcs.',
+  shift_register_4bit: 'Use Settle (clk=0) and Clock Pulse (clk=1) to watch all 4 DFFs hold and latch simultaneously.',
+};
+
+const R110_GENS = 28;
+const R110_CELLS = 24;
+const FIB_CYCLES = 13;
+
+function denseEtherSeed() {
+  const mask = 0xA6D35B;
+  const out = {};
+  for (let i = 0; i < R110_CELLS; i += 1) {
+    if ((mask >>> i) & 1) out[i] = 1;
+  }
+  return out;
+}
+
+const R110_PRESETS = [
+  { key: 'classic', label: 'Classic Seed', seed: () => ({ 23: 1 }) },
+  { key: 'twin', label: 'Twin Gliders', seed: () => ({ 11: 1, 23: 1 }) },
+  { key: 'ether', label: 'Dense Ether', seed: denseEtherSeed },
+  { key: 'clear', label: 'Clear', seed: () => ({}) },
+];
+
 const state = {
   artifacts: null,
   engine: null,
-  circuitKey: 'adder_4bit',
+  circuitKey: 'rule110_24',
+  r110View: 'fractal', // 'fractal' | 'graph'
+  r110SeedKey: 'classic',
+  r110Seed: { 23: 1 },
+
   inputs: [],
   noiseSigma: 0.0,
   noiseSeed: 1337,
@@ -44,11 +82,13 @@ const state = {
   playing: false,
   playTimer: null,
   hoveredNodeId: null,
+  hoveredGen: null,
   selectedNodeId: null,
+  selectedGen: null,
 
-  // Active combinational run or sequential shift-register timeline
+  // Active combinational run or clocked timeline
   trace: [],          // Float32Array[] of length T+1
-  attnTrace: [],      // Float32Array[] of length T (for transition t -> t+1)
+  attnTrace: [],      // Float32Array[] of length T
   stepMargins: [],    // { minMargin, nodeMargins }[] of length T
   oracleTrace: [],    // number[][] of length T+1
   stepMeta: [],       // { label, clk }[] of length T+1
@@ -56,11 +96,19 @@ const state = {
   computeMs: 0.0,
   lastBackend: 'init',
   runId: 0,
+  sigmaRafPending: false,
 
-  // Shift register action history for deterministic replay on noise/fp16 changes
-  srHistory: [],      // Array<{ kind: 'settle' | 'capture', serialIn: number }>
+  // Shift register action history
+  srHistory: [],
 
-  // Precomputed layout for active circuit
+  // Custom DSL state
+  customPresetKey: CUSTOM_PRESETS[0].key,
+  customSource: CUSTOM_PRESETS[0].source,
+  customCompiled: null, // { circuit, initialDffState }
+  customInputs: [],
+  customCycles: 12,
+  customError: null,
+
   layout: null,
 };
 
@@ -73,14 +121,17 @@ function $(id) {
 function cacheDom() {
   [
     'tel-params', 'tel-backend', 'tel-step', 'tel-time', 'tel-oracle',
-    'circuit-meta', 'circuit-selector', 'preset-row', 'input-controls',
+    'circuit-meta', 'circuit-selector', 'custom-editor-box', 'custom-preset-row',
+    'custom-dsl-input', 'btn-compile-dsl', 'btn-custom-step', 'custom-compile-status',
+    'preset-row', 'input-controls',
     'clock-controls', 'btn-clock-pulse', 'btn-settle-tick', 'btn-sr-reset',
     'btn-sr-golden', 'clock-status', 'output-bus',
     'playback-phase', 'step-slider', 'step-slider-val', 'btn-step-reset',
     'btn-step-prev', 'btn-play', 'btn-step-next', 'step-delta', 'step-scratch',
     'noise-reseed', 'noise-seed-val', 'noise-sigma', 'noise-sigma-val',
     'fp16-toggle', 'margin-value', 'margin-bar-fill', 'margin-meter', 'mismatch-banner',
-    'stage-circuit-name', 'stage-subtitle', 'backend-switch', 'fallback-note',
+    'stage-circuit-name', 'stage-subtitle', 'view-mode-switch', 'backend-switch',
+    'fallback-note', 'fib-tape',
     'circuit-svg', 'layer-clock', 'layer-wires', 'layer-attn', 'layer-nodes',
     'loading-overlay', 'inspector-empty', 'inspector-detail',
     'insp-name', 'insp-type-id', 'insp-addr', 'insp-val', 'insp-scratch',
@@ -99,11 +150,15 @@ function svgEl(tag, attrs = {}) {
 }
 
 function activeCircuit() {
+  if (state.circuitKey === 'custom') {
+    return state.customCompiled ? state.customCompiled.circuit : null;
+  }
   return state.artifacts.golden.circuits[state.circuitKey].circuit;
 }
 
 function activeCases() {
-  return state.artifacts.golden.circuits[state.circuitKey].cases;
+  if (state.circuitKey === 'custom') return [];
+  return state.artifacts.golden.circuits[state.circuitKey].cases || [];
 }
 
 function bitsToInt(bits) {
@@ -182,23 +237,26 @@ function computeLayout(circuit) {
   for (const node of circuit.nodes) {
     layers[depths.get(node.id)].push(node);
   }
-
-  // Sort nodes inside each layer deterministically by node id for clean ripple/ALU bands.
   for (const layer of layers) {
     layer.sort((a, b) => a.id - b.id);
   }
 
   const maxLayerSize = Math.max(...layers.map((l) => l.length), 1);
+  const isVeryDense = circuit.num_nodes > 80;
   const isDense = circuit.num_nodes > 40;
-  const viewW = isDense ? 1240 : 1160;
-  const viewH = isDense ? Math.max(620, maxLayerSize * 46 + 90) : 540;
-  const padX = isDense ? 54 : 68;
-  const padY = isDense ? 42 : 52;
+  const viewW = isVeryDense ? 1160 : isDense ? 1240 : 1160;
+  const viewH = isVeryDense
+    ? Math.max(760, maxLayerSize * 23 + 80)
+    : isDense
+      ? Math.max(620, maxLayerSize * 44 + 90)
+      : 540;
+  const padX = isVeryDense ? 66 : isDense ? 54 : 68;
+  const padY = isVeryDense ? 32 : isDense ? 42 : 52;
   const usableW = viewW - padX * 2;
   const usableH = viewH - padY * 2;
 
-  const nodeW = isDense ? 66 : 78;
-  const nodeH = isDense ? 30 : 38;
+  const nodeW = isVeryDense ? 64 : isDense ? 66 : 78;
+  const nodeH = isVeryDense ? 19 : isDense ? 30 : 38;
 
   for (let d = 0; d <= maxDepth; d += 1) {
     const layer = layers[d];
@@ -216,8 +274,8 @@ function computeLayout(circuit) {
     viewH,
     nodeW,
     nodeH,
-    fontSize: isDense ? 9.5 : 10.5,
-    subSize: isDense ? 8.2 : 9.2,
+    fontSize: isVeryDense ? 8.2 : isDense ? 9.5 : 10.5,
+    subSize: isVeryDense ? 7.0 : isDense ? 8.2 : 9.2,
     positions,
     isShiftReg: false,
   };
@@ -241,13 +299,11 @@ function activationStyle(val, isMismatch) {
   let g;
   let b;
   if (v <= 0.5) {
-    // Low slate (#F1F3F5) -> analog drift amber (#FDE68A)
     const t = v / 0.5;
     r = lerp(241, 253, t);
     g = lerp(243, 230, t);
     b = lerp(245, 138, t);
   } else {
-    // Analog drift amber (#FDE68A) -> logic HIGH cobalt (#1D4ED8)
     const t = (v - 0.5) / 0.5;
     r = lerp(253, 29, t);
     g = lerp(230, 78, t);
@@ -262,12 +318,31 @@ function activationStyle(val, isMismatch) {
 }
 
 // ---------------------------------------------------------------------------
-// Simulation runners (combinational & clocked shift register)
+// Oracle helpers for clocked machines
+// ---------------------------------------------------------------------------
+
+function buildClockedOracleTrace(circuit, inputs, initialDffState, numCycles, settleSteps) {
+  let bits = oracleInitState(circuit, inputs, initialDffState);
+  const trace = [bits.slice()];
+  const effSettle = Math.max(1, settleSteps);
+  for (let c = 0; c < numCycles; c += 1) {
+    for (let s = 0; s < effSettle; s += 1) {
+      bits = oracleTick(circuit, bits);
+    }
+    bits = oracleClockStep(circuit, bits);
+    trace.push(bits.slice());
+  }
+  return trace;
+}
+
+// ---------------------------------------------------------------------------
+// Simulation runners
 // ---------------------------------------------------------------------------
 
 async function runSimulation() {
   if (!state.artifacts || !state.engine) return;
   const circuit = activeCircuit();
+  if (!circuit) return;
 
   if (state.circuitKey === 'shift_register_4bit') {
     await replayShiftRegister();
@@ -275,6 +350,126 @@ async function runSimulation() {
   }
 
   const runId = ++state.runId;
+
+  if (state.circuitKey === 'rule110_24') {
+    const settleSteps = Math.max(circuit.combinational_depth, 1);
+    const h0 = encodeCircuit(circuit, [], { clkPulse: 0, dffState: state.r110Seed });
+    const oracleTrace = buildClockedOracleTrace(circuit, [], state.r110Seed, R110_GENS, settleSteps);
+    const res = await runClockedCycles(state.engine, h0, circuit, R110_GENS, {
+      settleSteps,
+      noiseSigma: state.noiseSigma,
+      noiseSeed: state.noiseSeed,
+      fp16Sim: state.fp16Sim,
+      forceJS: state.forceJS,
+    });
+    if (runId !== state.runId) return;
+
+    state.trace = res.states;
+    state.attnTrace = res.captureAttn;
+    state.stepMargins = res.cycleMargins;
+    state.oracleTrace = oracleTrace;
+    state.stepMeta = Array.from({ length: R110_GENS + 1 }, (_, g) => ({
+      label: g === 0 ? 'initial seed (gen 0)' : `gen ${g} (${settleSteps} settle + clk=1)`,
+      clk: g === 0 ? 0 : 1,
+    }));
+    state.minTauMargin = res.minTauMargin;
+    state.computeMs = res.computeMs;
+    state.lastBackend = res.backend;
+    if (state.currentStep > R110_GENS) state.currentStep = R110_GENS;
+    renderAll();
+    return;
+  }
+
+  if (state.circuitKey === 'fibonacci_8bit') {
+    const dffSeed = { 8: 1 };
+    const settleSteps = Math.max(circuit.combinational_depth, 1);
+    const h0 = encodeCircuit(circuit, [], { clkPulse: 0, dffState: dffSeed });
+    const oracleTrace = buildClockedOracleTrace(circuit, [], dffSeed, FIB_CYCLES, settleSteps);
+    const res = await runClockedCycles(state.engine, h0, circuit, FIB_CYCLES, {
+      settleSteps,
+      noiseSigma: state.noiseSigma,
+      noiseSeed: state.noiseSeed,
+      fp16Sim: state.fp16Sim,
+      forceJS: state.forceJS,
+    });
+    if (runId !== state.runId) return;
+
+    state.trace = res.states;
+    state.attnTrace = res.captureAttn;
+    state.stepMargins = res.cycleMargins;
+    state.oracleTrace = oracleTrace;
+    state.stepMeta = Array.from({ length: FIB_CYCLES + 1 }, (_, c) => ({
+      label: c === 0 ? 'init A=0, B=1' : `cycle ${c} (${settleSteps} settle + clk=1)`,
+      clk: c === 0 ? 0 : 1,
+    }));
+    state.minTauMargin = res.minTauMargin;
+    state.computeMs = res.computeMs;
+    state.lastBackend = res.backend;
+    if (state.currentStep > FIB_CYCLES) state.currentStep = FIB_CYCLES;
+    renderAll();
+    return;
+  }
+
+  if (state.circuitKey === 'custom') {
+    const dffSeed = state.customCompiled.initialDffState || {};
+    const isSeq = (circuit.dff_ids || []).length > 0;
+    const depth = Math.max(circuit.combinational_depth, 1);
+    const h0 = encodeCircuit(circuit, state.customInputs, { clkPulse: 0, dffState: dffSeed });
+
+    if (isSeq) {
+      const cycles = Math.max(1, state.customCycles);
+      const oracleTrace = buildClockedOracleTrace(circuit, state.customInputs, dffSeed, cycles, depth);
+      const res = await runClockedCycles(state.engine, h0, circuit, cycles, {
+        settleSteps: depth,
+        noiseSigma: state.noiseSigma,
+        noiseSeed: state.noiseSeed,
+        fp16Sim: state.fp16Sim,
+        forceJS: state.forceJS,
+      });
+      if (runId !== state.runId) return;
+
+      state.trace = res.states;
+      state.attnTrace = res.captureAttn;
+      state.stepMargins = res.cycleMargins;
+      state.oracleTrace = oracleTrace;
+      state.stepMeta = Array.from({ length: cycles + 1 }, (_, c) => ({
+        label: c === 0 ? 'initial state' : `cycle ${c} (${depth} settle + clk=1)`,
+        clk: c === 0 ? 0 : 1,
+      }));
+      state.minTauMargin = res.minTauMargin;
+      state.computeMs = res.computeMs;
+      state.lastBackend = res.backend;
+      if (state.currentStep > cycles) state.currentStep = cycles;
+      renderAll();
+      return;
+    }
+
+    const oracleTrace = oracleCombinationalTrace(circuit, state.customInputs, depth);
+    const res = await state.engine.runSteps(h0, circuit.num_nodes, depth, {
+      noiseSigma: state.noiseSigma,
+      noiseSeed: state.noiseSeed,
+      fp16Sim: state.fp16Sim,
+      forceJS: state.forceJS,
+    });
+    if (runId !== state.runId) return;
+
+    state.trace = res.trace;
+    state.attnTrace = res.attnTrace;
+    state.stepMargins = res.stepMargins;
+    state.oracleTrace = oracleTrace;
+    state.stepMeta = Array.from({ length: depth + 1 }, (_, t) => ({
+      label: t === 0 ? 'initial input state' : `loop step ${t} (clk=0)`,
+      clk: 0,
+    }));
+    state.minTauMargin = res.minTauMargin;
+    state.computeMs = res.computeMs;
+    state.lastBackend = res.backend;
+    if (state.currentStep > depth) state.currentStep = depth;
+    renderAll();
+    return;
+  }
+
+  // Canonical combinational circuits (adder_4bit, alu_4bit)
   const depth = Math.max(circuit.combinational_depth, 1);
   const h0 = encodeCircuit(circuit, state.inputs, { clkPulse: 0 });
   const oracleTrace = oracleCombinationalTrace(circuit, state.inputs, depth);
@@ -398,6 +593,11 @@ function togglePlayback() {
   state.playing = true;
   dom['btn-play'].textContent = 'Pause';
   renderAll();
+  const intervalMs = state.circuitKey === 'rule110_24' && state.r110View === 'fractal'
+    ? 120
+    : state.circuitKey === 'fibonacci_8bit'
+      ? 260
+      : 420;
   state.playTimer = setInterval(() => {
     const end = Math.max(state.trace.length - 1, 0);
     if (state.currentStep >= end) {
@@ -406,7 +606,62 @@ function togglePlayback() {
     }
     state.currentStep += 1;
     renderAll();
-  }, 450);
+  }, intervalMs);
+}
+
+// ---------------------------------------------------------------------------
+// Custom DSL compilation
+// ---------------------------------------------------------------------------
+
+function compileCustomSource({ jumpToEnd = true } = {}) {
+  const src = dom['custom-dsl-input'].value;
+  state.customSource = src;
+  try {
+    const compiled = compileLogicDSL(src, { name: 'custom_circuit' });
+    state.customCompiled = compiled;
+    state.customError = null;
+    const c = compiled.circuit;
+    const isSeq = (c.dff_ids || []).length > 0;
+    // Preserve matching input length or initialize sensible defaults.
+    if (state.customInputs.length !== c.input_ids.length) {
+      state.customInputs = c.input_ids.map((_, i) => (i % 2 === 0 ? 1 : 0));
+    }
+    state.customCycles = isSeq ? Math.max(state.customCycles || 12, 12) : 0;
+    dom['custom-compile-status'].className = 'compile-status mono ok';
+    dom['custom-compile-status'].textContent = `${c.num_nodes} / 128 nodes · depth ${c.combinational_depth}`;
+    dom['btn-custom-step'].classList.toggle('hidden', !isSeq);
+    state.layout = computeLayout(c);
+    dom['circuit-svg'].setAttribute('viewBox', `0 0 ${state.layout.viewW} ${state.layout.viewH}`);
+    state.currentStep = jumpToEnd ? (isSeq ? state.customCycles : Math.max(c.combinational_depth, 1)) : 0;
+    buildInputControlsUI();
+    runSimulation();
+  } catch (err) {
+    const msg = err instanceof LogicCompileError || err instanceof Error ? err.message : String(err);
+    state.customError = msg;
+    dom['custom-compile-status'].className = 'compile-status mono err';
+    dom['custom-compile-status'].textContent = msg;
+  }
+}
+
+function buildCustomPresetsUI() {
+  const row = dom['custom-preset-row'];
+  row.innerHTML = '';
+  CUSTOM_PRESETS.forEach((preset) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip${state.customPresetKey === preset.key ? ' active' : ''}`;
+    btn.textContent = preset.label;
+    btn.addEventListener('click', () => {
+      stopPlayback();
+      state.customPresetKey = preset.key;
+      state.customInputs = [];
+      state.customCycles = 12;
+      dom['custom-dsl-input'].value = preset.source;
+      buildCustomPresetsUI();
+      compileCustomSource({ jumpToEnd: true });
+    });
+    row.appendChild(btn);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -417,35 +672,96 @@ function loadCircuit(circuitKey, { jumpToEnd = false } = {}) {
   stopPlayback();
   state.circuitKey = circuitKey;
   state.hoveredNodeId = null;
+  state.hoveredGen = null;
   state.selectedNodeId = null;
+  state.selectedGen = null;
   state.srHistory = [];
+
+  dom['custom-editor-box'].classList.toggle('hidden', circuitKey !== 'custom');
+  dom['view-mode-switch'].classList.toggle('hidden', circuitKey !== 'rule110_24');
+  dom['fib-tape'].classList.toggle('hidden', circuitKey !== 'fibonacci_8bit');
+
+  if (circuitKey === 'custom') {
+    dom['custom-dsl-input'].value = state.customSource;
+    buildCustomPresetsUI();
+    dom['preset-row'].innerHTML = '';
+    dom['clock-controls'].classList.add('hidden');
+    compileCustomSource({ jumpToEnd: true });
+    return;
+  }
 
   const circuit = activeCircuit();
   const cases = activeCases();
 
   if (circuitKey === 'shift_register_4bit') {
     state.inputs = [1];
-    // Pre-run one settle + one capture tick so the pipeline shows a live wave immediately.
     state.srHistory = [
       { kind: 'settle', serialIn: 1 },
       { kind: 'capture', serialIn: 1 },
     ];
     state.currentStep = 2;
+  } else if (circuitKey === 'rule110_24') {
+    state.inputs = [];
+    state.currentStep = jumpToEnd ? R110_GENS : 0;
+  } else if (circuitKey === 'fibonacci_8bit') {
+    state.inputs = [];
+    state.currentStep = jumpToEnd ? FIB_CYCLES : 0;
   } else {
     state.inputs = cases[0].inputs.slice();
     state.currentStep = jumpToEnd ? circuit.combinational_depth : 0;
   }
 
   state.layout = computeLayout(circuit);
-  dom['circuit-svg'].setAttribute('viewBox', `0 0 ${state.layout.viewW} ${state.layout.viewH}`);
+  updateSvgViewBox();
   buildPresetsUI();
   buildInputControlsUI();
   runSimulation();
 }
 
+function updateSvgViewBox() {
+  if (state.circuitKey === 'rule110_24' && state.r110View === 'fractal') {
+    dom['circuit-svg'].setAttribute('viewBox', '0 0 980 560');
+  } else if (state.layout) {
+    dom['circuit-svg'].setAttribute('viewBox', `0 0 ${state.layout.viewW} ${state.layout.viewH}`);
+  }
+}
+
 function buildPresetsUI() {
   const row = dom['preset-row'];
   row.innerHTML = '';
+
+  if (state.circuitKey === 'custom') {
+    return;
+  }
+
+  if (state.circuitKey === 'rule110_24') {
+    R110_PRESETS.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip${state.r110SeedKey === p.key ? ' active' : ''}`;
+      btn.textContent = p.label;
+      btn.addEventListener('click', () => {
+        stopPlayback();
+        state.r110SeedKey = p.key;
+        state.r110Seed = p.seed();
+        state.currentStep = R110_GENS;
+        buildPresetsUI();
+        buildInputControlsUI();
+        runSimulation();
+      });
+      row.appendChild(btn);
+    });
+    return;
+  }
+
+  if (state.circuitKey === 'fibonacci_8bit') {
+    const note = document.createElement('span');
+    note.className = 'muted mono';
+    note.style.fontSize = '10.5px';
+    note.textContent = 'Seed: A=0, B=1 → F0..F13 = 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233';
+    row.appendChild(note);
+    return;
+  }
 
   if (state.circuitKey === 'shift_register_4bit') {
     const note = document.createElement('span');
@@ -498,6 +814,80 @@ function buildInputControlsUI() {
   const isSR = state.circuitKey === 'shift_register_4bit';
   dom['clock-controls'].classList.toggle('hidden', !isSR);
 
+  if (state.circuitKey === 'rule110_24') {
+    const grp = document.createElement('div');
+    grp.className = 'input-group';
+    const activeCount = Object.values(state.r110Seed).filter(Boolean).length;
+    grp.innerHTML = `<div class="input-group-label"><strong>Rule 110</strong><span>${activeCount} live seed cell${activeCount === 1 ? '' : 's'}</span></div>`;
+    const note = document.createElement('span');
+    note.className = 'mono muted';
+    note.style.fontSize = '10px';
+    note.textContent = 'periodic ring · 24 DFFs · 96 gates';
+    grp.appendChild(note);
+    container.appendChild(grp);
+    return;
+  }
+
+  if (state.circuitKey === 'fibonacci_8bit') {
+    const circuit = activeCircuit();
+    const t = Math.min(Math.max(state.currentStep, 0), Math.max(state.trace.length - 1, 0));
+    const hCur = state.trace[t];
+    const decoded = hCur ? decodeNodes(hCur, circuit.num_nodes, 0.5) : new Array(circuit.num_nodes).fill(0);
+    const aBits = decoded.slice(0, 8);
+    const bBits = decoded.slice(8, 16);
+    const aVal = bitsToInt(aBits);
+    const bVal = bitsToInt(bBits);
+
+    const grpA = document.createElement('div');
+    grpA.className = 'input-group';
+    grpA.innerHTML = `<div class="input-group-label"><strong>Reg A (F<sub>${t}</sub>)</strong><span>${aVal} (0x${aVal.toString(16).toUpperCase().padStart(2, '0')})</span></div>`;
+    const bitsA = document.createElement('span');
+    bitsA.className = 'mono';
+    bitsA.style.fontSize = '11px';
+    bitsA.textContent = aBits.slice().reverse().join('');
+    grpA.appendChild(bitsA);
+    container.appendChild(grpA);
+
+    const grpB = document.createElement('div');
+    grpB.className = 'input-group';
+    grpB.innerHTML = `<div class="input-group-label"><strong>Reg B (F<sub>${t + 1}</sub>)</strong><span>${bVal} (0x${bVal.toString(16).toUpperCase().padStart(2, '0')})</span></div>`;
+    const bitsB = document.createElement('span');
+    bitsB.className = 'mono';
+    bitsB.style.fontSize = '11px';
+    bitsB.textContent = bBits.slice().reverse().join('');
+    grpB.appendChild(bitsB);
+    container.appendChild(grpB);
+    return;
+  }
+
+  if (state.circuitKey === 'custom') {
+    const circuit = activeCircuit();
+    if (!circuit || circuit.input_ids.length === 0) return;
+    const grp = document.createElement('div');
+    grp.className = 'input-group';
+    grp.style.flexWrap = 'wrap';
+    grp.innerHTML = '<div class="input-group-label"><strong>Inputs</strong><span>toggle bits</span></div>';
+    const row = document.createElement('div');
+    row.className = 'bit-row';
+    row.style.flexWrap = 'wrap';
+    circuit.input_ids.forEach((nid, idx) => {
+      const node = circuit.nodes[nid];
+      row.appendChild(
+        makeBitButton(node.name, state.customInputs[idx], () => {
+          stopPlayback();
+          state.customInputs[idx] = state.customInputs[idx] ? 0 : 1;
+          const isSeq = (circuit.dff_ids || []).length > 0;
+          state.currentStep = isSeq ? state.customCycles : Math.max(circuit.combinational_depth, 1);
+          buildInputControlsUI();
+          runSimulation();
+        })
+      );
+    });
+    grp.appendChild(row);
+    container.appendChild(grp);
+    return;
+  }
+
   if (state.circuitKey === 'shift_register_4bit') {
     const grp = document.createElement('div');
     grp.className = 'input-group';
@@ -516,7 +906,7 @@ function buildInputControlsUI() {
     return;
   }
 
-  // Operand A (indices 0..3, LSB-first)
+  // Operand A & B for 4-bit adder / ALU
   const aBits = state.inputs.slice(0, 4);
   const bBits = state.inputs.slice(4, 8);
   const aDec = bitsToInt(aBits);
@@ -614,9 +1004,9 @@ function buildInputControlsUI() {
 // ---------------------------------------------------------------------------
 
 function renderAll() {
-  if (!state.artifacts || state.trace.length === 0) return;
-
   const circuit = activeCircuit();
+  if (!state.artifacts || !circuit || state.trace.length === 0) return;
+
   const maxStep = state.trace.length - 1;
   const t = Math.min(Math.max(state.currentStep, 0), maxStep);
   state.currentStep = t;
@@ -671,6 +1061,7 @@ function renderAll() {
 
   dom['circuit-meta'].textContent = `${circuit.num_nodes} nodes · depth ${circuit.combinational_depth}`;
   dom['stage-circuit-name'].textContent = CIRCUIT_TITLES[state.circuitKey] || circuit.name;
+  dom['stage-subtitle'].textContent = CIRCUIT_SUBTITLES[state.circuitKey] || '';
   dom['playback-phase'].textContent = metaCur.label;
   dom['step-slider'].max = String(maxStep);
   dom['step-slider'].value = String(t);
@@ -686,12 +1077,22 @@ function renderAll() {
       : 'clk_pulse = 0 (DFFs hold state)';
   }
 
-  // Circuit selector active state
+  if (state.circuitKey === 'fibonacci_8bit') {
+    buildInputControlsUI();
+    renderFibTape(circuit, t);
+  }
+
   dom['circuit-selector'].querySelectorAll('.seg-btn').forEach((btn) => {
     const active = btn.dataset.circuit === state.circuitKey;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   });
+
+  if (state.circuitKey === 'rule110_24') {
+    dom['view-mode-switch'].querySelectorAll('.mini-seg').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === state.r110View);
+    });
+  }
 
   // Noise & tau(z) snapping margin panel
   dom['noise-sigma-val'].textContent = state.noiseSigma.toFixed(3);
@@ -717,14 +1118,39 @@ function renderAll() {
     banner.textContent = `Exact match against digital logic oracle (0 / ${circuit.num_nodes} mismatched gates).`;
   }
 
-  // Output bus
   renderOutputBus(circuit, decodedCur, oracleCur);
 
-  // SVG graph
-  renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mismatched, metaCur.clk);
+  updateSvgViewBox();
+  if (state.circuitKey === 'rule110_24' && state.r110View === 'fractal') {
+    renderRule110Fractal(circuit, t);
+  } else {
+    renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mismatched, metaCur.clk);
+  }
 
-  // Node inspector
   renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur);
+}
+
+function renderFibTape(circuit, currentCycle) {
+  const tape = dom['fib-tape'];
+  tape.innerHTML = '';
+  for (let c = 0; c < state.trace.length; c += 1) {
+    const bits = decodeNodes(state.trace[c], circuit.num_nodes, 0.5);
+    const oBits = state.oracleTrace[c] || [];
+    const gotA = bitsToInt(bits.slice(0, 8));
+    const expA = bitsToInt(oBits.slice(0, 8));
+    const isErr = gotA !== expA;
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `fib-pill${c === currentCycle ? ' active' : ''}${c > currentCycle ? ' future' : ''}${isErr ? ' mismatch' : ''}`;
+    pill.innerHTML = `<span class="fib-idx">F${c}</span><span class="fib-val">${isErr ? `${gotA}!${expA}` : gotA}</span>`;
+    pill.title = isErr ? `Mismatch: got ${gotA}, expected ${expA}` : `Cycle ${c}: A=${gotA}`;
+    pill.addEventListener('click', () => {
+      stopPlayback();
+      state.currentStep = c;
+      renderAll();
+    });
+    tape.appendChild(pill);
+  }
 }
 
 function renderOutputBus(circuit, decodedCur, oracleCur) {
@@ -745,12 +1171,29 @@ function renderOutputBus(circuit, decodedCur, oracleCur) {
     const got = bitsToInt(outBits.slice(0, 4));
     const exp = bitsToInt(expBits.slice(0, 4));
     summary = `res=${got} cout=${outBits[4]} (exp ${exp}, c=${expBits[4]})`;
+  } else if (state.circuitKey === 'fibonacci_8bit') {
+    summary = `A=${bitsToInt(outBits.slice(0, 8))} B=${bitsToInt(outBits.slice(8, 16))}`;
+  } else if (state.circuitKey === 'rule110_24') {
+    const live = outBits.filter(Boolean).length;
+    summary = `${live}/24 live (gen ${state.currentStep})`;
+  } else if (state.circuitKey === 'custom') {
+    summary = `dec=${bitsToInt(outBits)} (exp ${bitsToInt(expBits)})`;
   } else {
     summary = `q=[${outBits.join('')}] (exp [${expBits.join('')}])`;
   }
 
   head.innerHTML = `<strong>Decoded Outputs</strong><span class="mono">${summary}</span>`;
   bus.appendChild(head);
+
+  if (state.circuitKey === 'rule110_24') {
+    const strip = document.createElement('div');
+    strip.className = 'mono';
+    strip.style.fontSize = '10.5px';
+    strip.style.letterSpacing = '0.08em';
+    strip.textContent = outBits.map((b, i) => (b !== expBits[i] ? '!' : b ? '█' : '·')).join('');
+    bus.appendChild(strip);
+    return;
+  }
 
   const row = document.createElement('div');
   row.className = 'output-bits';
@@ -760,10 +1203,156 @@ function renderOutputBus(circuit, decodedCur, oracleCur) {
     const exp = expBits[idx];
     const pill = document.createElement('div');
     pill.className = `out-pill${got ? ' high' : ''}${got !== exp ? ' mismatch' : ''}`;
+    pill.style.flex = circuit.output_ids.length > 8 ? '1 0 28px' : '1 0 44px';
     pill.innerHTML = `<span class="out-name">${node.name}</span><span class="out-bit">${got}</span>`;
     row.appendChild(pill);
   });
   bus.appendChild(row);
+}
+
+function renderRule110Fractal(circuit, activeGen) {
+  const gClock = dom['layer-clock'];
+  const gWires = dom['layer-wires'];
+  const gAttn = dom['layer-attn'];
+  const gNodes = dom['layer-nodes'];
+  gClock.innerHTML = '';
+  gWires.innerHTML = '';
+  gAttn.innerHTML = '';
+  gNodes.innerHTML = '';
+
+  const numRows = state.trace.length;
+  const cols = R110_CELLS;
+  const cellW = 34;
+  const cellH = 16.5;
+  const gapX = 2;
+  const gapY = 1.6;
+  const padLeft = 64;
+  const padTop = 32;
+
+  // Column headers
+  for (let c = 0; c < cols; c += 1) {
+    const tx = svgEl('text', {
+      x: padLeft + c * (cellW + gapX) + cellW / 2,
+      y: padTop - 9,
+      'text-anchor': 'middle',
+      'font-size': 9.5,
+      'font-family': 'ui-monospace, monospace',
+      fill: '#71717A',
+    });
+    tx.textContent = `c${c}`;
+    gClock.appendChild(tx);
+  }
+
+  // Row hint on right side
+  const hint = svgEl('text', {
+    x: padLeft + cols * (cellW + gapX) + 8,
+    y: padTop + cellH / 2 + 3,
+    'font-size': 9.5,
+    'font-family': 'ui-monospace, monospace',
+    fill: '#1D4ED8',
+  });
+  hint.textContent = '← seed';
+  gClock.appendChild(hint);
+
+  for (let g = 0; g < numRows; g += 1) {
+    const hRow = state.trace[g];
+    const oracleRow = state.oracleTrace[g] || [];
+    const ry = padTop + g * (cellH + gapY);
+    const isFuture = g > activeGen;
+    const isActive = g === activeGen;
+
+    const rLbl = svgEl('text', {
+      x: padLeft - 8,
+      y: ry + cellH / 2 + 3,
+      'text-anchor': 'end',
+      'font-size': isActive ? 10 : 9,
+      'font-weight': isActive ? 700 : 400,
+      'font-family': 'ui-monospace, monospace',
+      fill: isActive ? '#1D4ED8' : '#71717A',
+    });
+    rLbl.textContent = `g${g}`;
+    gClock.appendChild(rLbl);
+
+    if (isActive) {
+      gWires.appendChild(svgEl('rect', {
+        x: padLeft - 3,
+        y: ry - 1.5,
+        width: cols * (cellW + gapX) - gapX + 6,
+        height: cellH + 3,
+        rx: 3,
+        fill: 'none',
+        stroke: '#1D4ED8',
+        'stroke-width': 1.6,
+        'stroke-dasharray': '4 2',
+      }));
+    }
+
+    for (let c = 0; c < cols; c += 1) {
+      const val = hRow[c * D_MODEL + CH_VAL];
+      const decoded = val >= 0.5 ? 1 : 0;
+      const exp = oracleRow[c] || 0;
+      const isMismatch = decoded !== exp;
+      const style = activationStyle(val, isMismatch);
+      const rx = padLeft + c * (cellW + gapX);
+      const isSelected = state.selectedGen === g && state.selectedNodeId === c;
+
+      const rect = svgEl('rect', {
+        x: rx,
+        y: ry,
+        width: cellW,
+        height: cellH,
+        rx: 2.5,
+        fill: style.fill,
+        stroke: isSelected ? '#18181B' : isMismatch ? '#B91C1C' : style.stroke,
+        'stroke-width': isSelected ? 2.0 : isMismatch ? 1.8 : 0.7,
+        opacity: isFuture ? 0.24 : 1.0,
+        class: `r110-cell${g === 0 ? ' r110-seed-cell' : ''}`,
+      });
+
+      rect.addEventListener('mouseenter', () => {
+        state.hoveredNodeId = c;
+        state.hoveredGen = g;
+        renderInspectorForStep(circuit, g);
+      });
+      rect.addEventListener('mouseleave', () => {
+        if (state.hoveredNodeId === c && state.hoveredGen === g) {
+          state.hoveredNodeId = null;
+          state.hoveredGen = null;
+          renderInspectorForStep(circuit, state.selectedGen !== null ? state.selectedGen : activeGen);
+        }
+      });
+      rect.addEventListener('click', () => {
+        if (g === 0) {
+          stopPlayback();
+          const nextSeed = { ...state.r110Seed };
+          if (nextSeed[c]) delete nextSeed[c];
+          else nextSeed[c] = 1;
+          state.r110SeedKey = 'custom';
+          state.r110Seed = nextSeed;
+          buildPresetsUI();
+          buildInputControlsUI();
+          runSimulation();
+        } else {
+          state.selectedNodeId = c;
+          state.selectedGen = g;
+          state.currentStep = g;
+          renderAll();
+        }
+      });
+      gNodes.appendChild(rect);
+
+      if (isMismatch) {
+        gNodes.appendChild(svgEl('circle', {
+          cx: rx + cellW / 2,
+          cy: ry + cellH / 2,
+          r: 2.6,
+          fill: '#B91C1C',
+          opacity: isFuture ? 0.35 : 1.0,
+          'pointer-events': 'none',
+        }));
+      }
+    }
+  }
 }
 
 function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mismatched, clkVal) {
@@ -780,7 +1369,6 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
 
   const focusId = state.hoveredNodeId !== null ? state.hoveredNodeId : state.selectedNodeId;
 
-  // Clock rail for shift register
   if (isShiftReg) {
     const railY = 278;
     const stroke = clkVal ? '#D97706' : '#C8C5BC';
@@ -817,7 +1405,6 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
         stroke,
         'stroke-width': clkVal ? 2.5 : 1.3,
       }));
-      // Small rising-edge clock triangle
       gClock.appendChild(svgEl('polygon', {
         points: `${pos.x - 6},${pos.y + nodeH / 2} ${pos.x + 6},${pos.y + nodeH / 2} ${pos.x},${pos.y + nodeH / 2 - 9}`,
         fill: clkVal ? '#D97706' : 'none',
@@ -826,11 +1413,10 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
       }));
     });
 
-    // Subtle divider hint
     gClock.appendChild(svgEl('circle', { cx: firstX, cy: railY, r: 3.5, fill: stroke }));
   }
 
-  // Structural fan-in wires
+  // Structural fan-in wires (skip drawing reverse DFF feedback arcs cleanly unless focused)
   for (const node of circuit.nodes) {
     const target = positions.get(node.id);
     const inputs = [];
@@ -839,17 +1425,22 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
 
     inputs.forEach((srcId) => {
       const src = positions.get(srcId);
-      const x1 = src.x + nodeW / 2;
-      const y1 = src.y;
-      const x2 = target.x - nodeW / 2;
-      const y2 = target.y;
-      const dx = Math.max(24, (x2 - x1) * 0.45);
-      const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      const isFeedback = src.x >= target.x;
+      const isFocusedEdge = focusId !== null && (node.id === focusId || srcId === focusId);
+      const x1 = src.x + (isFeedback ? 0 : nodeW / 2);
+      const y1 = isFeedback ? src.y - nodeH / 2 : src.y;
+      const x2 = target.x - (isFeedback ? 0 : nodeW / 2);
+      const y2 = isFeedback ? target.y - nodeH / 2 : target.y;
+      const d = isFeedback
+        ? `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${Math.min(y1, y2) - 42}, ${x2} ${y2}`
+        : `M ${x1} ${y1} C ${x1 + Math.max(24, (x2 - x1) * 0.45)} ${y1}, ${x2 - Math.max(24, (x2 - x1) * 0.45)} ${y2}, ${x2} ${y2}`;
       const isHigh = valsCur[srcId] >= 0.5;
-      const dim = focusId !== null && node.id !== focusId && srcId !== focusId;
+      const dim = focusId !== null && !isFocusedEdge;
       gWires.appendChild(svgEl('path', {
         d,
         class: `wire${isHigh ? ' active-high' : ''}${dim ? ' dim' : ''}`,
+        'stroke-dasharray': isFeedback ? '3 3' : '',
+        'stroke-opacity': isFeedback && !isFocusedEdge ? '0.28' : '',
       }));
     });
   }
@@ -875,7 +1466,6 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
 
         let pathD;
         if (j === focusId) {
-          // Self-attention loop above node
           const topY = dst.y - nodeH / 2;
           const bump = head === 0 ? 28 : 40;
           pathD = `M ${dst.x - 10} ${topY} C ${dst.x - 24} ${topY - bump}, ${dst.x + 24} ${topY - bump}, ${dst.x + 10} ${topY}`;
@@ -901,8 +1491,8 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
     }
   }
 
-  // Gate nodes
   const outSet = new Set(circuit.output_ids);
+  const compact = nodeH < 24;
   for (const node of circuit.nodes) {
     const pos = positions.get(node.id);
     const val = valsCur[node.id];
@@ -940,30 +1530,28 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
       y: 0,
       width: nodeW,
       height: nodeH,
-      rx: 5,
+      rx: compact ? 3 : 5,
       fill: style.fill,
       stroke: isFocused ? '#18181B' : style.stroke,
       'stroke-width': isFocused ? 2.6 : isMismatch ? 2.4 : outSet.has(node.id) ? 2.0 : 1.25,
     }));
 
-    // Output pin indicator dot
     if (outSet.has(node.id)) {
       g.appendChild(svgEl('circle', {
         class: 'gate-badge-dot',
-        cx: nodeW - 6,
-        cy: 6,
-        r: 2.8,
+        cx: nodeW - 5,
+        cy: 5,
+        r: compact ? 2.2 : 2.8,
         fill: val >= 0.72 ? '#FFFFFF' : '#1D4ED8',
       }));
     }
 
-    // Mismatch corner dot
     if (isMismatch) {
       g.appendChild(svgEl('circle', {
         class: 'gate-badge-dot',
-        cx: 6,
-        cy: 6,
-        r: 3.1,
+        cx: 5,
+        cy: 5,
+        r: compact ? 2.4 : 3.1,
         fill: '#B91C1C',
       }));
     }
@@ -971,26 +1559,28 @@ function renderCircuitSvg(circuit, valsCur, valsPrev, oracleCur, decodedCur, mis
     const nameText = svgEl('text', {
       class: 'gate-label',
       x: nodeW / 2,
-      y: isShiftReg ? nodeH * 0.42 : nodeH * 0.44,
+      y: compact ? nodeH * 0.68 : isShiftReg ? nodeH * 0.42 : nodeH * 0.44,
       'text-anchor': 'middle',
       'font-size': fontSize,
       fill: style.text,
     });
-    nameText.textContent = node.name;
+    nameText.textContent = compact ? `${node.name}:${val >= 0.5 ? 1 : 0}` : node.name;
     g.appendChild(nameText);
 
-    const subText = svgEl('text', {
-      class: 'gate-sub',
-      x: nodeW / 2,
-      y: isShiftReg ? nodeH * 0.74 : nodeH * 0.8,
-      'text-anchor': 'middle',
-      'font-size': subSize,
-      fill: style.sub,
-    });
-    subText.textContent = isShiftReg
-      ? `${node.gate_type} · ${val.toFixed(2)}`
-      : `${node.gate_type.slice(0, 3)} ${val.toFixed(2)}`;
-    g.appendChild(subText);
+    if (!compact) {
+      const subText = svgEl('text', {
+        class: 'gate-sub',
+        x: nodeW / 2,
+        y: isShiftReg ? nodeH * 0.74 : nodeH * 0.8,
+        'text-anchor': 'middle',
+        'font-size': subSize,
+        fill: style.sub,
+      });
+      subText.textContent = isShiftReg
+        ? `${node.gate_type} · ${val.toFixed(2)}`
+        : `${node.gate_type.slice(0, 3)} ${val.toFixed(2)}`;
+      g.appendChild(subText);
+    }
 
     g.addEventListener('mouseenter', () => {
       state.hoveredNodeId = node.id;
@@ -1025,7 +1615,16 @@ function topAttentionTargets(attn, head, nodeId, numNodes, circuit) {
     .join(' ');
 }
 
-function renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur) {
+function renderInspectorForStep(circuit, stepIdx) {
+  const s = Math.min(Math.max(stepIdx, 0), state.trace.length - 1);
+  const hCur = state.trace[s];
+  const oracleCur = state.oracleTrace[s] || new Array(circuit.num_nodes).fill(0);
+  const decodedCur = decodeNodes(hCur, circuit.num_nodes, 0.5);
+  const valsCur = extractNodeVals(hCur, circuit.num_nodes);
+  renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur, s);
+}
+
+function renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur, stepOverride = null) {
   const focusId = state.hoveredNodeId !== null ? state.hoveredNodeId : state.selectedNodeId;
   if (focusId === null) {
     dom['inspector-empty'].classList.remove('hidden');
@@ -1044,28 +1643,34 @@ function renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur) {
   const val = valsCur[focusId];
   const exp = oracleCur[focusId];
   const got = decodedCur[focusId];
+  const displayStep = stepOverride !== null ? stepOverride : state.currentStep;
 
-  dom['insp-name'].textContent = node.name;
+  dom['insp-name'].textContent =
+    state.circuitKey === 'rule110_24' && state.r110View === 'fractal'
+      ? `${node.name} @ g${displayStep}`
+      : node.name;
   dom['insp-type-id'].textContent = `${node.gate_type} · id=${node.id} · clk=${clk.toFixed(0)}`;
   dom['insp-addr'].textContent = bipolarAddressString(node.id);
   dom['insp-val'].textContent = `${val.toFixed(4)} (${got} vs exp ${exp})`;
   dom['insp-val'].style.color = got === exp ? 'var(--ok)' : 'var(--err)';
   dom['insp-scratch'].textContent = `(${sa.toFixed(3)}, ${sb.toFixed(3)})`;
 
-  const stepIdx = state.currentStep > 0 ? state.currentStep - 1 : 0;
-  const marginObj = state.stepMargins[stepIdx];
-  const nodeMargin = marginObj ? marginObj.nodeMargins[focusId] : 1.5;
+  const marginIdx = displayStep > 0 ? displayStep - 1 : 0;
+  const marginObj = state.stepMargins[marginIdx];
+  const nodeMargin = marginObj && marginObj.nodeMargins && marginObj.nodeMargins[focusId] !== undefined
+    ? marginObj.nodeMargins[focusId]
+    : 1.5;
   dom['insp-margin'].textContent = `${nodeMargin >= 0 ? '+' : ''}${nodeMargin.toFixed(3)}`;
   dom['insp-margin'].style.color = nodeMargin <= 0 ? 'var(--err)' : nodeMargin < 0.5 ? 'var(--amber)' : 'var(--ok)';
 
   if (state.attnTrace.length > 0) {
-    const attnIdx = Math.min(stepIdx, state.attnTrace.length - 1);
+    const attnIdx = Math.min(marginIdx, state.attnTrace.length - 1);
     const attn = state.attnTrace[attnIdx];
     const h1 = topAttentionTargets(attn, 0, focusId, circuit.num_nodes, circuit) || '—';
     const h2 = topAttentionTargets(attn, 1, focusId, circuit.num_nodes, circuit) || '—';
     dom['insp-attn-top'].innerHTML = `<span style="color:var(--h1-vermilion)">H1</span> ${h1} &nbsp; <span style="color:var(--h2-teal)">H2</span> ${h2}`;
   } else {
-    dom['insp-attn-top'].textContent = 'Run 1+ loop step to inspect attention.';
+    dom['insp-attn-top'].textContent = 'Run 1+ step to inspect attention.';
   }
 }
 
@@ -1075,7 +1680,34 @@ function renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur) {
 
 function bindEvents() {
   dom['circuit-selector'].querySelectorAll('.seg-btn').forEach((btn) => {
-    btn.addEventListener('click', () => loadCircuit(btn.dataset.circuit, { jumpToEnd: false }));
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.circuit;
+      const jumpToEnd = target === 'rule110_24' || target === 'fibonacci_8bit' || target === 'custom';
+      loadCircuit(target, { jumpToEnd });
+    });
+  });
+
+  dom['view-mode-switch'].querySelectorAll('.mini-seg').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      stopPlayback();
+      state.r110View = btn.dataset.view;
+      state.hoveredNodeId = null;
+      state.hoveredGen = null;
+      renderAll();
+    });
+  });
+
+  dom['btn-compile-dsl'].addEventListener('click', () => {
+    stopPlayback();
+    state.customInputs = [];
+    compileCustomSource({ jumpToEnd: true });
+  });
+
+  dom['btn-custom-step'].addEventListener('click', () => {
+    stopPlayback();
+    state.customCycles += 1;
+    state.currentStep = state.customCycles;
+    runSimulation();
   });
 
   dom['btn-step-reset'].addEventListener('click', () => {
@@ -1133,7 +1765,7 @@ function bindEvents() {
     replayShiftRegister();
   });
 
-  // Noise & FP16 lab controls
+  // Noise & FP16 lab controls (RAF-coalesced slider drags)
   const syncNoiseChips = (sigma) => {
     document.querySelectorAll('.chip[data-sigma]').forEach((chip) => {
       chip.classList.toggle('active', Math.abs(Number(chip.dataset.sigma) - sigma) < 1e-6);
@@ -1143,7 +1775,13 @@ function bindEvents() {
   dom['noise-sigma'].addEventListener('input', (e) => {
     state.noiseSigma = Number(e.target.value);
     syncNoiseChips(state.noiseSigma);
-    runSimulation();
+    if (!state.sigmaRafPending) {
+      state.sigmaRafPending = true;
+      requestAnimationFrame(() => {
+        state.sigmaRafPending = false;
+        runSimulation();
+      });
+    }
   });
 
   document.querySelectorAll('.chip[data-sigma]').forEach((chip) => {
@@ -1165,7 +1803,6 @@ function bindEvents() {
     runSimulation();
   });
 
-  // Backend toggle (only visible when WebGPU is available)
   dom['backend-switch'].querySelectorAll('.mini-seg').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.forceJS = btn.dataset.backend === 'js';
@@ -1176,13 +1813,26 @@ function bindEvents() {
     });
   });
 
-  // Clear pinned selection with Escape
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.selectedNodeId !== null) {
       state.selectedNodeId = null;
+      state.selectedGen = null;
       renderAll();
     }
   });
+}
+
+function resolveArtifactOpts() {
+  const meta = document.querySelector('meta[name="loopgate-artifacts-base"]');
+  if (!meta) return undefined;
+  const rawBase = (meta.getAttribute('content') || '').trim().replace(/\/+$/, '');
+  if (!rawBase) return undefined;
+  return {
+    weightsUrl: `${rawBase}/weights.bin`,
+    metaUrl: `${rawBase}/model_meta.json`,
+    goldenUrl: `${rawBase}/golden_trace.json`,
+    shaderUrl: './shader.wgsl',
+  };
 }
 
 async function init() {
@@ -1190,7 +1840,7 @@ async function init() {
   bindEvents();
 
   try {
-    const artifacts = await loadArtifacts();
+    const artifacts = await loadArtifacts(resolveArtifactOpts());
     state.artifacts = artifacts;
     const engine = await LoopgateEngine.create(artifacts.weights, artifacts.shaderCode);
     state.engine = engine;
@@ -1203,7 +1853,7 @@ async function init() {
     }
 
     dom['loading-overlay'].classList.add('hidden');
-    loadCircuit('adder_4bit', { jumpToEnd: true });
+    loadCircuit('rule110_24', { jumpToEnd: true });
   } catch (err) {
     dom['loading-overlay'].textContent = `Load error: ${err instanceof Error ? err.message : String(err)}`;
     dom['tel-backend'].textContent = 'Error';
