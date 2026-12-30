@@ -102,6 +102,8 @@ def _svg_open(width: int, height: int, title: str) -> list[str]:
         "  <style>",
         f"    .sans {{ font-family: {FONT_SANS}; }}",
         f"    .mono {{ font-family: {FONT_MONO}; }}",
+        "    .kicker { font-size: 10.5px; font-weight: 700; fill: #0D9488; letter-spacing: 0.08em; }",
+        "    .axis-label { font-size: 10px; fill: #475569; }",
         "    .title { font-size: 20.5px; font-weight: 700; fill: #0F172A; letter-spacing: -0.02em; }",
         "    .subtitle { font-size: 12px; fill: #475569; }",
         "    .panel-title { font-size: 12.5px; font-weight: 700; fill: #1E293B; letter-spacing: 0.01em; }",
@@ -976,9 +978,9 @@ def build_sgd_vs_analytic_chart(sgd: dict[str, Any]) -> list[str]:
     last_noisy_dag = noisy_traj[-1]["eval"]["fuzzed_dags"]["output_exact_pct"]
     last_noisy_alu = noisy_traj[-1]["eval"]["alu_4bit"]["output_exact_pct"]
     last_scratch_dag = scratch_traj[-1]["eval"]["fuzzed_dags"]["output_exact_pct"]
-    out.append(f'  <text x="{px0 + 180}" y="{y_pct(84):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{TEAL}">Noisy init → Held-out DAGs ({last_noisy_dag:.1f}%)</text>')
-    out.append(f'  <text x="{px0 + 145}" y="{y_pct(26):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{SLATE_MID}">Random init → Held-out DAGs ({last_scratch_dag:.1f}%)</text>')
-    out.append(f'  <text x="{px0 + 155}" y="{y_pct(10):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{VERMILION}">Noisy init → OOD 4-bit ALU ({last_noisy_alu:.1f}%)</text>')
+    out.append(f'  <text x="{px0 + 148}" y="{y_pct(90):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{TEAL}">Noisy init → Held-out DAGs ({last_noisy_dag:.1f}%)</text>')
+    out.append(f'  <text x="{px0 + 148}" y="{y_pct(80):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{VERMILION}">Noisy init → OOD 4-bit ALU ({last_noisy_alu:.1f}%)</text>')
+    out.append(f'  <text x="{px0 + 148}" y="{y_pct(24):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{SLATE_MID}">Random init → Held-out DAGs ({last_scratch_dag:.1f}%)</text>')
 
     # Right panel: Final Exact-Match Comparison across 3 Suites
     rx, ry, rw, rh = 516, 134, 404, 344
@@ -1031,7 +1033,7 @@ def build_sgd_vs_analytic_chart(sgd: dict[str, Any]) -> list[str]:
     )
     out.append(
         '  <text x="40" y="532" class="sans caption">'
-        'Takeaway: Dense SGD overfits the 8-step training horizon; small nonzero drift across 5,152 parameters compounds over 11–17 recurrent loop steps.'
+        'Takeaway: Dense SGD overfits the 8-step training horizon; small nonzero drift across 5,152 parameters compounds by 17 recurrent loop steps (>2× training horizon).'
         '</text>'
     )
     out.append("</svg>")

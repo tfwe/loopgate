@@ -1445,3 +1445,6 @@ input[type="range"] {
   background: #fee2e2;
   border-color: #dc2626;
 }
+
+/* Mobile-first canvas ordering so deep-linked fractal & ablation banner appear above the fold */
+@media (max-width: 1080px) { .canvas-stage { order: -1; } }

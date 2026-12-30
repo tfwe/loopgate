@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 
 import numpy as np
@@ -147,6 +148,7 @@ def test_python_compiler_precedence_functions_and_errors() -> None:
         compile_logic_dsl("x = ~x")
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_js_compiler_and_engine_parity_with_python() -> None:
     """Verify web/compiler.js + web/engine.js match Python logic_compiler across all 5 presets."""
     compiler_url = (WEB_DIR / "compiler.js").as_uri()

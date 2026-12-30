@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from typing import Any
 
@@ -168,6 +169,7 @@ def test_wgsl_shader_invariants() -> None:
         )
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_loopgate_engine_device_lost_and_dispatch_fallback() -> None:
     """Verify LoopgateEngine falls back cleanly to js-f32 on device.lost and dispatch errors."""
     engine_url = (WEB_DIR / "engine.js").as_uri()
@@ -389,6 +391,7 @@ console.log(JSON.stringify(results));
     return json.loads(proc.stdout)
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_js_engine_golden_trace_and_runner_parity() -> None:
     """Verify web/engine.js matches golden_trace.json (exact bits) and run_numpy (max_abs_diff < 1e-4)."""
     golden = json.loads((DEFAULT_ARTIFACTS_DIR / "golden_trace.json").read_text(encoding="utf-8"))
@@ -496,6 +499,8 @@ def test_web_assets_exist_parse_and_resolve() -> None:
 
     # Syntax-check ES modules with Node.
     for js_file in (WEB_DIR / "engine.js", WEB_DIR / "compiler.js", WEB_DIR / "main.js"):
+        if shutil.which("node") is None:
+            continue
         proc = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
         assert proc.returncode == 0, f"node --check failed for {js_file.name}:\n{proc.stderr}"
 
@@ -546,6 +551,7 @@ def test_web_assets_exist_parse_and_resolve() -> None:
         assert resolved.is_file(), f"Broken artifact URL in engine.js: {rel_url} -> {resolved}"
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_js_engine_rule110_and_fibonacci_golden_parity() -> None:
     """Verify web/engine.js matches golden_trace.json for Rule 110 (28 gens) and 8-bit Fibonacci."""
     engine_url = (WEB_DIR / "engine.js").as_uri()

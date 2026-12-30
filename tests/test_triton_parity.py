@@ -6,6 +6,7 @@ import json
 import random
 
 import numpy as np
+import os
 import pytest
 import torch
 from torch.profiler import ProfilerActivity, profile
@@ -35,6 +36,8 @@ from src.sim_oracle import (
     evaluate_combinational_reference,
     fuzz_circuit,
 )
+pytest.importorskip("triton", reason="triton not installed (optional [gpu] extra)")
+
 from src.triton_persistent import (
     MAX_SMEM_BYTES_SM120,
     inspect_kernel_resources,
@@ -289,6 +292,10 @@ def test_triton_sm120_resource_guardrails() -> None:
         assert info["forbidden_ptx"] == [], f"Forbidden PTX tokens found: {info['forbidden_ptx']}"
 
 
+@pytest.mark.skipif(
+    os.environ.get("LOOPGATE_RUN_PERF_TESTS") != "1",
+    reason="Hardware-dependent RTX 5070 Ti latency check; set LOOPGATE_RUN_PERF_TESTS=1 to run",
+)
 def test_triton_sub_1ms_p95_latency() -> None:
     """Verify warmed-up p95 latency < 1.0 ms on RTX 5070 Ti across canonical circuits at R=32."""
     weights = build_weights()
