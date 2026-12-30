@@ -1850,6 +1850,7 @@ function bindEvents() {
     dom['btn-stage-restore'].addEventListener('click', () => {
       state.mutedPrimitives.clear();
       applyAblations();
+      setActiveTourButton(1);
     });
   }
   if (dom['btn-share-link']) {
