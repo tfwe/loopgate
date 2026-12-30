@@ -6,3 +6,6 @@ __pycache__/
 *.tmp
 *.bak
 .env*
+*.egg-info/
+build/
+dist/

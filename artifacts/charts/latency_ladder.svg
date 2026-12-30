@@ -3,6 +3,8 @@
   <style>
     .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
     .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
+    .kicker { font-size: 10.5px; font-weight: 700; fill: #0D9488; letter-spacing: 0.08em; }
+    .axis-label { font-size: 10px; fill: #475569; }
     .title { font-size: 20.5px; font-weight: 700; fill: #0F172A; letter-spacing: -0.02em; }
     .subtitle { font-size: 12px; fill: #475569; }
     .panel-title { font-size: 12.5px; font-weight: 700; fill: #1E293B; letter-spacing: 0.01em; }
