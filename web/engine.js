@@ -437,6 +437,258 @@ export function oracleCombinationalTrace(circuit, inputs, numSteps) {
 // Artifact parsing and loading
 // ---------------------------------------------------------------------------
 
+
+// ---------------------------------------------------------------------------
+// Weight-Space ISA catalog (146 nonzero looped-block weights) & surgical ablation
+// ---------------------------------------------------------------------------
+
+export const WEIGHT_SPACE_TOTAL_NNZ = 146;
+
+export const WEIGHT_SPACE_ISA = Object.freeze([
+  {
+    id: 'head0_fanin_a',
+    group: 'attn',
+    label: 'head0_fanin_a',
+    location: 'Head 0 (0..7)',
+    nnz: 16,
+    equation: 'Q=fanin_a, K=self_id, V=val -> scratch_a',
+    failureHint: 'Head 0 muted: fanin_a pointer bus severed (scratch_a stays 0).',
+    kind: 'head',
+    headIndex: 0,
+  },
+  {
+    id: 'head1_fanin_b',
+    group: 'attn',
+    label: 'head1_fanin_b',
+    location: 'Head 1 (8..15)',
+    nnz: 16,
+    equation: 'Q=fanin_b, K=self_id, V=val -> scratch_b',
+    failureHint: 'Head 1 muted: fanin_b pointer bus severed (scratch_b stays 0).',
+    kind: 'head',
+    headIndex: 1,
+  },
+  {
+    id: 'wipe_scratch_a',
+    group: 'erase',
+    label: 'wipe_scratch_a',
+    location: 'FFN n 0..1',
+    nnz: 4,
+    equation: '-ReLU(s_a) + ReLU(-s_a) = -s_a',
+    failureHint: 'Residual scratch_a never resets to 0 — accumulates across steps and saturates gates.',
+    kind: 'ffn',
+    neurons: [0, 1],
+  },
+  {
+    id: 'wipe_scratch_b',
+    group: 'erase',
+    label: 'wipe_scratch_b',
+    location: 'FFN n 2..3',
+    nnz: 4,
+    equation: '-ReLU(s_b) + ReLU(-s_b) = -s_b',
+    failureHint: 'Residual scratch_b never resets to 0 — accumulates across steps and saturates gates.',
+    kind: 'ffn',
+    neurons: [2, 3],
+  },
+  {
+    id: 'clear_val',
+    group: 'erase',
+    label: 'clear_val',
+    location: 'FFN n 4..5',
+    nnz: 4,
+    equation: '-ReLU(val) + ReLU(-val) = -val',
+    failureHint: 'Stale val is never erased — outputs accumulate unboundedly instead of overwriting.',
+    kind: 'ffn',
+    neurons: [4, 5],
+  },
+  {
+    id: 'gate_INPUT',
+    group: 'alu',
+    label: 'gate_INPUT',
+    location: 'FFN n 6..7',
+    nnz: 8,
+    equation: '+tau(4*val + 8*is_IN - 9.5)',
+    failureHint: 'INPUT pins stop holding their driven bit and collapse to 0 after step 1.',
+    kind: 'ffn',
+    neurons: [6, 7],
+  },
+  {
+    id: 'gate_CONST1',
+    group: 'alu',
+    label: 'gate_CONST1',
+    location: 'FFN n 8..9',
+    nnz: 6,
+    equation: '+tau(4*is_CONST1 - 1.5)',
+    failureHint: 'CONST1 nodes lose their constant 1 drive and drop to 0.',
+    kind: 'ffn',
+    neurons: [8, 9],
+  },
+  {
+    id: 'gate_NOT',
+    group: 'alu',
+    label: 'gate_NOT',
+    location: 'FFN n 10..11',
+    nnz: 8,
+    equation: '+tau(-4*s_a + 8*is_NOT - 5.5)',
+    failureHint: 'All NOT inverters stop firing and output 0.',
+    kind: 'ffn',
+    neurons: [10, 11],
+  },
+  {
+    id: 'gate_AND',
+    group: 'alu',
+    label: 'gate_AND',
+    location: 'FFN n 12..13',
+    nnz: 10,
+    equation: '+tau(4*s_a + 4*s_b + 8*is_AND - 13.5)',
+    failureHint: 'All AND gates output 0 (carry chains and product terms break).',
+    kind: 'ffn',
+    neurons: [12, 13],
+  },
+  {
+    id: 'gate_OR',
+    group: 'alu',
+    label: 'gate_OR',
+    location: 'FFN n 14..15',
+    nnz: 10,
+    equation: '+tau(4*s_a + 4*s_b + 12*is_OR - 13.5)',
+    failureHint: 'All OR gates output 0.',
+    kind: 'ffn',
+    neurons: [14, 15],
+  },
+  {
+    id: 'gate_NAND',
+    group: 'alu',
+    label: 'gate_NAND',
+    location: 'FFN n 16..17',
+    nnz: 10,
+    equation: '+tau(-4*s_a - 4*s_b + 12*is_NAND - 5.5)',
+    failureHint: 'All NAND gates output 0.',
+    kind: 'ffn',
+    neurons: [16, 17],
+  },
+  {
+    id: 'gate_NOR',
+    group: 'alu',
+    label: 'gate_NOR',
+    location: 'FFN n 18..19',
+    nnz: 10,
+    equation: '+tau(-4*s_a - 4*s_b + 8*is_NOR - 5.5)',
+    failureHint: 'All NOR gates output 0.',
+    kind: 'ffn',
+    neurons: [18, 19],
+  },
+  {
+    id: 'gate_XOR_or',
+    group: 'alu',
+    label: 'gate_XOR_or',
+    location: 'FFN n 20..21',
+    nnz: 10,
+    equation: '+tau(4*s_a + 4*s_b + 12*is_XOR - 13.5)',
+    failureHint: 'Positive +OR half of XOR muted: XOR outputs 0 or -1 when a=b=1.',
+    kind: 'ffn',
+    neurons: [20, 21],
+  },
+  {
+    id: 'gate_XOR_and',
+    group: 'alu',
+    label: 'gate_XOR_and',
+    location: 'FFN n 22..23',
+    nnz: 10,
+    equation: '-tau(4*s_a + 4*s_b + 8*is_XOR - 13.5)',
+    failureHint: 'Negative -AND half muted: every XOR gate degrades into an OR gate (1 XOR 1 -> 1).',
+    kind: 'ffn',
+    neurons: [22, 23],
+  },
+  {
+    id: 'gate_DFF_hold',
+    group: 'alu',
+    label: 'gate_DFF_hold',
+    location: 'FFN n 24..25',
+    nnz: 10,
+    equation: '+tau(4*val - 4*clk + 8*is_DFF - 9.5)',
+    failureHint: 'DFF hold muted: flip-flops lose their stored state whenever clk = 0.',
+    kind: 'ffn',
+    neurons: [24, 25],
+  },
+  {
+    id: 'gate_DFF_capture',
+    group: 'alu',
+    label: 'gate_DFF_capture',
+    location: 'FFN n 26..27',
+    nnz: 10,
+    equation: '+tau(4*s_a + 4*clk + 8*is_DFF - 13.5)',
+    failureHint: 'DFF capture muted: flip-flops ignore fanin_a on rising clk = 1 pulses.',
+    kind: 'ffn',
+    neurons: [26, 27],
+  },
+]);
+
+const WEIGHT_SPACE_ISA_BY_ID = new Map(WEIGHT_SPACE_ISA.map((item) => [item.id, item]));
+
+/**
+ * Return a shallow-cloned weights bundle whose flat FP32 buffer has all weights
+ * belonging to `mutedIds` surgically zeroed out. Works identically on WebGPU & JS.
+ */
+export function buildAblatedWeights(baseWeights, mutedIds = []) {
+  const mutedSet = mutedIds instanceof Set ? mutedIds : new Set(mutedIds);
+  const raw = new Float32Array(baseWeights.raw);
+  const off = baseWeights.offsets;
+  let ablatedNnz = 0;
+
+  const zeroIndex = (idx) => {
+    if (raw[idx] !== 0.0) {
+      ablatedNnz += 1;
+      raw[idx] = 0.0;
+    }
+  };
+
+  for (const id of mutedSet) {
+    const prim = WEIGHT_SPACE_ISA_BY_ID.get(id);
+    if (!prim) continue;
+    if (prim.kind === 'head') {
+      const h0 = prim.headIndex * D_HEAD;
+      const h1 = h0 + D_HEAD;
+      for (let r = h0; r < h1; r += 1) {
+        for (let c = 0; c < D_MODEL; c += 1) {
+          zeroIndex(off.w_q + r * D_MODEL + c);
+          zeroIndex(off.w_k + r * D_MODEL + c);
+          zeroIndex(off.w_v + r * D_MODEL + c);
+        }
+      }
+      for (let r = 0; r < D_MODEL; r += 1) {
+        for (let c = h0; c < h1; c += 1) {
+          zeroIndex(off.w_o + r * D_ATTN + c);
+        }
+      }
+    } else if (prim.kind === 'ffn') {
+      for (const n of prim.neurons) {
+        for (let c = 0; c < D_MODEL; c += 1) {
+          zeroIndex(off.w1 + n * D_MODEL + c);
+        }
+        zeroIndex(off.b1 + n);
+        for (let r = 0; r < D_MODEL; r += 1) {
+          zeroIndex(off.w2 + r * D_FF + n);
+        }
+      }
+    }
+  }
+
+  const tensors = {};
+  for (const entry of baseWeights.meta.tensors) {
+    tensors[entry.name] = raw.subarray(entry.float_offset, entry.float_offset + entry.numel);
+  }
+
+  return {
+    ...baseWeights,
+    ...tensors,
+    raw,
+    _cleanSparse: null,
+    ablatedIds: Array.from(mutedSet),
+    ablatedNnz,
+    activeNnz: WEIGHT_SPACE_TOTAL_NNZ - ablatedNnz,
+  };
+}
+
 export function parseWeightsBuffer(arrayBuffer, meta) {
   if (arrayBuffer.byteLength !== meta.byte_size) {
     throw new Error(`weights.bin byteLength ${arrayBuffer.byteLength} != meta byte_size ${meta.byte_size}`);
@@ -1203,6 +1455,14 @@ export class LoopgateEngine {
     this.backend = 'js-f32';
     this.fallbackReason = reason || 'WebGPU device lost';
   }
+
+  setWeights(weights) {
+    this.weights = weights;
+    if (this.webgpuAvailable && this.device && this.weightsBuf) {
+      this.device.queue.writeBuffer(this.weightsBuf, 0, weights.raw);
+    }
+  }
+
 
   async runSteps(x, numNodes, numSteps, opts = {}) {
     const {

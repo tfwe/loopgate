@@ -624,3 +624,152 @@ def test_export_static_site_bundle(tmp_path: Path) -> None:
     assert 'meta name="loopgate-artifacts-base" content="./artifacts"' in html
     assert "https://carloflores.com/loopgate/" in html
     assert "https://github.com/tfwe/loopgate" in html
+
+
+def test_js_engine_weight_space_isa_and_surgical_ablation() -> None:
+    """Verify WEIGHT_SPACE_ISA covers all 146 looped-block weights and ablation failure modes."""
+    import shutil
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available in PATH")
+
+    engine_url = (WEB_DIR / "engine.js").resolve().as_uri()
+    weights_path = (DEFAULT_ARTIFACTS_DIR / "weights.bin").resolve()
+    meta_path = (DEFAULT_ARTIFACTS_DIR / "model_meta.json").resolve()
+    golden_path = (DEFAULT_ARTIFACTS_DIR / "golden_trace.json").resolve()
+
+    script = f"""
+import fs from 'node:fs';
+import {{
+  LoopgateEngine,
+  WEIGHT_SPACE_ISA,
+  WEIGHT_SPACE_TOTAL_NNZ,
+  buildAblatedWeights,
+  decodeOutputs,
+  encodeCircuit,
+  maxAbsScratch,
+  parseWeightsBuffer,
+  runClockedCycles,
+  runJS,
+}} from {json.dumps(engine_url)};
+
+const rawBuf = fs.readFileSync({json.dumps(str(weights_path))});
+const meta = JSON.parse(fs.readFileSync({json.dumps(str(meta_path))}, 'utf-8'));
+const golden = JSON.parse(fs.readFileSync({json.dumps(str(golden_path))}, 'utf-8'));
+const ab = rawBuf.buffer.slice(rawBuf.byteOffset, rawBuf.byteOffset + rawBuf.byteLength);
+const baseWeights = parseWeightsBuffer(ab, meta);
+
+// 1. All 16 primitives sum to 146 and zeroing all 16 leaves only 80 I/O identity weights.
+const sumCatalogNnz = WEIGHT_SPACE_ISA.reduce((acc, p) => acc + p.nnz, 0);
+const allIds = WEIGHT_SPACE_ISA.map((p) => p.id);
+const allMuted = buildAblatedWeights(baseWeights, allIds);
+let remainingNonzero = 0;
+for (let i = 0; i < allMuted.raw.length; i += 1) {{
+  if (allMuted.raw[i] !== 0.0) remainingNonzero += 1;
+}}
+
+// 2. Verify each primitive's documented nnz equals its actual zeroed weight count.
+const perPrimActual = {{}};
+for (const p of WEIGHT_SPACE_ISA) {{
+  const res = buildAblatedWeights(baseWeights, [p.id]);
+  perPrimActual[p.id] = res.ablatedNnz;
+}}
+
+// 3. Mute gate_XOR_and on adder_4bit (15 + 15 = 30 -> with XOR->OR, 1+1 bit sum becomes 1 instead of 0).
+const adder = golden.circuits.adder_4bit.circuit;
+const adderInputs = [1, 1, 1, 1, 1, 1, 1, 1, 0]; // 15 + 15 + cin=0
+const hAdder = encodeCircuit(adder, adderInputs, {{ clkPulse: 0 }});
+const cleanAdderOut = decodeOutputs(runJS(hAdder, adder.num_nodes, baseWeights, adder.combinational_depth).y, adder);
+const xorMutedWeights = buildAblatedWeights(baseWeights, ['gate_XOR_and']);
+const xorMutedAdderOut = decodeOutputs(runJS(hAdder, adder.num_nodes, xorMutedWeights, adder.combinational_depth).y, adder);
+
+// 4. Mute wipe_scratch_a on adder_4bit -> residual scratch accumulates (> 1.5).
+const scratchMutedWeights = buildAblatedWeights(baseWeights, ['wipe_scratch_a']);
+const scratchRes = runJS(hAdder, adder.num_nodes, scratchMutedWeights, adder.combinational_depth);
+const scratchPeak = maxAbsScratch(scratchRes.y, adder.num_nodes);
+
+// 5. Mute gate_DFF_hold on fibonacci_8bit via LoopgateEngine.setWeights -> loses state on clk=0.
+const fib = golden.circuits.fibonacci_8bit.circuit;
+const fibCase = golden.circuits.fibonacci_8bit.cases[0];
+const dffState = {{}};
+for (const [k, v] of Object.entries(fibCase.initial_dff_state)) dffState[Number(k)] = v;
+const hFib = encodeCircuit(fib, [], {{ clkPulse: 0, dffState }});
+const engine = await LoopgateEngine.create(baseWeights, '', {{ preferWebGPU: false }});
+engine.setWeights(buildAblatedWeights(baseWeights, ['gate_DFF_hold']));
+const fibMuted = await runClockedCycles(engine, hFib, fib, 5, {{ settleSteps: fibCase.settle_steps, forceJS: true }});
+const fibMutedLast = decodeOutputs(fibMuted.states[fibMuted.states.length - 1], fib);
+
+// 6. Restore weights on engine -> exact parity returns.
+engine.setWeights(baseWeights);
+const fibRestored = await runClockedCycles(engine, hFib, fib, 5, {{ settleSteps: fibCase.settle_steps, forceJS: true }});
+const fibRestoredLast = decodeOutputs(fibRestored.states[fibRestored.states.length - 1], fib);
+
+console.log(JSON.stringify({{
+  totalConst: WEIGHT_SPACE_TOTAL_NNZ,
+  sumCatalogNnz,
+  allMutedAblatedNnz: allMuted.ablatedNnz,
+  allMutedActiveNnz: allMuted.activeNnz,
+  remainingNonzero,
+  perPrimActual,
+  cleanAdderOut,
+  xorMutedAdderOut,
+  scratchPeak,
+  fibMutedLast,
+  fibRestoredLast,
+  fibExpected5: fibCase.rows[5].outputs,
+}}));
+"""
+    proc = subprocess.run(
+        [node, "--input-type=module"],
+        input=script,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node ablation test failed:\n{proc.stderr}"
+    got = json.loads(proc.stdout)
+
+    assert got["totalConst"] == 146
+    assert got["sumCatalogNnz"] == 146
+    assert got["allMutedAblatedNnz"] == 146
+    assert got["allMutedActiveNnz"] == 0
+    assert got["remainingNonzero"] == 80  # 40 in w_embed + 40 in w_out
+
+    expected_per_prim = {
+        "head0_fanin_a": 16,
+        "head1_fanin_b": 16,
+        "wipe_scratch_a": 4,
+        "wipe_scratch_b": 4,
+        "clear_val": 4,
+        "gate_INPUT": 8,
+        "gate_CONST1": 6,
+        "gate_NOT": 8,
+        "gate_AND": 10,
+        "gate_OR": 10,
+        "gate_NAND": 10,
+        "gate_NOR": 10,
+        "gate_XOR_or": 10,
+        "gate_XOR_and": 10,
+        "gate_DFF_hold": 10,
+        "gate_DFF_capture": 10,
+    }
+    assert got["perPrimActual"] == expected_per_prim
+
+    # 15 + 15 = 30 -> [0, 1, 1, 1, 1] (sum0=0, sum1..3=1, cout=1)
+    assert got["cleanAdderOut"] == [0, 1, 1, 1, 1]
+    # Muting gate_XOR_and turns 1 XOR 1 -> 1 (sum0 flips from 0 to 1)
+    assert got["xorMutedAdderOut"][0] == 1
+    assert got["xorMutedAdderOut"] != got["cleanAdderOut"]
+
+    # Muting wipe_scratch_a causes residual scratch to accumulate well above 1.0
+    assert got["scratchPeak"] > 1.5
+
+    # Muting gate_DFF_hold wipes DFFs during settle ticks (collapses to all zeros)
+    assert got["fibMutedLast"] == [0] * len(got["fibExpected5"])
+    # Restoring weights recovers exact Fibonacci state at cycle 5
+    assert got["fibRestoredLast"] == got["fibExpected5"]
+
+    # Verify HTML & JS include Weight-Space ISA UI hooks
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    for hook in ("isa-list", "ablation-presets", "btn-isa-restore", "isa-active-count"):
+        assert hook in html, f"Missing Weight-Space ISA UI hook: {hook}"
