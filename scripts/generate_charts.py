@@ -994,7 +994,7 @@ def build_sgd_vs_analytic_chart(sgd: dict[str, Any]) -> list[str]:
         out.append(f'  <text x="{lx_i + 15}" y="{leg_y + 1}" class="sans" font-size="10" fill="{INK}">{lbl}</text>')
 
     suites_meta = [
-        ("fuzzed_dags", "Fuzzed DAGs", "ID · depth ≤ 8 (n=96)"),
+        ("fuzzed_dags", "Fuzzed DAGs", "ID · depth ≤ 7 (n=96)"),
         ("alu_4bit", "4-bit ALU", "OOD · depth 11 (n=64)"),
         ("adder_8bit", "8-bit Adder", "OOD · depth 17 (n=64)"),
     ]

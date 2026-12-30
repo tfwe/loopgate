@@ -1,15 +1,17 @@
 # loopgate
 
-**Weight-Space Programming: a universal clocked digital computer programmed directly into 146 nonzero transformer weights** (`8,352` total params / `33.4` KB FP32, `97.29%` sparse) — running Turing-complete Rule 110, an 8-bit Fibonacci machine, a 4-bit ALU, and user-compiled logic on the exact same frozen weights, executing up to `4,096` distinct circuits simultaneously in one Triton launch (`1.30M` circuits/s peak on RTX 5070 Ti `sm_120`), `100%` exact in PyTorch native FP16/BF16.
+**Weight-Space Programming: an externally clocked digital computer compiled directly into 146 nonzero looped-transformer weights** (`226` nonzero total including `80` identity I/O diagonal entries across `8,352` FP32 params / `33.4 KB` = `32.6 KiB`, `97.29%` sparse; `146 / 5,152 = 97.17%` sparse inside the looped block). One frozen 2-head, 40-wide, 32-FFN transformer block — with no LayerNorm, no `float64` precision crutch, and no circuit logic in the runner — executes arbitrary `≤ 128`-gate combinational and clocked netlists encoded solely as input tokens (including Rule 110's Turing-complete update rule on a finite 24-cell periodic ring, an 8-bit Fibonacci machine, a 4-bit ALU, and user-compiled logic), up to `4,096` distinct circuits in one Triton launch (`1.30M` circuits/s peak on RTX 5070 Ti `sm_120`), `100%` exact in PyTorch native FP16/BF16.
 
-**[Try the live browser demo & Weight-Space Ablation Lab → `carloflores.com/loopgate`](https://carloflores.com/loopgate/)** *(zero backend, pure-FP32 WebGPU + JS fallback — click Rule 110 seed cells, run 8-bit Fibonacci, compile your own boolean/DFF equations, or surgically mute individual weight primitives live to watch `XOR` degrade to `OR` or flip-flops lose state)*
+**[Try the live browser demo & Weight-Space Ablation Lab → `carloflores.com/loopgate`](https://carloflores.com/loopgate/)** · **[Jump straight into live `XOR → OR` surgical ablation (`-10` weights) → `#circuit=rule110_24&ablate=gate_XOR_and`](https://carloflores.com/loopgate/#circuit=rule110_24&ablate=gate_XOR_and)**
 
-No `float64` precision crutch. No `1e13` attention logit hacks. No circuit logic inside the runner. Unlike per-program compilers that emit different weights for each circuit, **one fixed 2-head, 40-wide, 32-FFN transformer block** without LayerNorm or RMSNorm interprets arbitrary combinational and clocked netlists (`≤ 128` gates) encoded solely as input tokens — identically across NumPy, PyTorch, Triton, pure-FP32 WGSL WebGPU, and pure-JS fallback.
+![loopgate 15-second live visualizer demo: Rule 110 fractal, live surgical weight-space ablation (XOR to OR and scratch explosion), 8-bit Fibonacci state machine, and custom logic DSL compiler](artifacts/demo/loopgate_demo.gif)
+
+*15-second capture of the zero-backend visualizer (`web/`, pure-FP32 WebGPU + JS fallback) running on the exact same frozen 33.4 KB weights: **0–4s** 24-cell periodic Rule 110 (`120` nodes) evolving `g0 → g28` on all `146` looped-block weights; **4–8s** live surgical ablation via the 60s Tour — muting `XOR_and` (`-10` weights, degrading `XOR → OR` live with `40 / 120` mismatches), muting `wipe_scratch_a` (`-4` weights, causing residual scratch explosion), and restoring `146 / 146` weights; **8–11.5s** externally clocked 8-bit Fibonacci machine counting `0 → 233`; **11.5–15s** live Custom DSL compiling a 2-bit multiplier (`3 × 3 = 9`) with Head 1 / Head 2 attention arcs.*
 
 | Metric | Measured Value | Verification Source |
 | :--- | :--- | :--- |
 | **Total parameters** | `8,352` (`33,408` B = `32.6` KiB FP32; `< 20,000` budget, zeros included) | [`artifacts/model_meta.json`](artifacts/model_meta.json) |
-| **Nonzero parameters** | `226` / `8,352` (`97.29%` sparse; `146` nonzero in the looped block) | [`artifacts/weights.bin`](artifacts/weights.bin) |
+| **Nonzero parameters** | `146` in the looped block (`97.17%` sparse of `5,152`) · `226` / `8,352` total incl. `80` identity I/O (`97.29%` sparse) | [`artifacts/weights.bin`](artifacts/weights.bin) |
 | **Heterogeneous batch throughput (`N=64, R=16`)** | **`1.30M circuits/s`** peak at `B=1,024` (`0.77 µs/circ`); **`4,096` distinct circuits in `3.38 ms`** (`9.20×` vs TF32 CUDA Graphs, **1 launch**) | [`artifacts/batch_benchmark_results.json`](artifacts/batch_benchmark_results.json) |
 | **Heterogeneous batch throughput (`N=128, R=16`)** | **`4,096` distinct circuits in `9.25 ms`** (`2.26 µs/circ`, **`10.24×`** vs TF32 CUDA Graphs, **1 launch**) | [`artifacts/batch_benchmark_results.json`](artifacts/batch_benchmark_results.json) |
 | **Single-circuit latency (`B=1, adder_4bit`)** | **`0.049 ms`** at `R=16` (`9.45×` vs TF32 CUDA Graphs) · **`0.178 ms`** at `R=64` (**`11.03×`**) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
@@ -21,20 +23,12 @@ No `float64` precision crutch. No `1e13` attention logit hacks. No circuit logic
 
 ## Why This Exists & Prior Work
 
-This is a **systems and numerical-engineering showcase**, not a claim about how gradient-trained LLMs learn logic and not a replacement for Verilator or conventional RTL simulators. All weights are **analytically constructed** (hand-designed, zero training).
+This is a **systems and numerical-engineering showcase**, not a claim about how gradient-trained LLMs learn logic and not a replacement for Verilator or conventional RTL simulators. All weights are **analytically constructed** (hand-designed, zero training). The host loop drives the external `clk_pulse` channel (`ch 34`) and combinational settling depth `R`, and fixed 7-bit bipolar addressing bounds circuits to `N ≤ 128` gates (so the 24-cell periodic Rule 110 ring is a `2²⁴`-state finite instantiation of a Turing-complete local rule, not an unbounded tape).
 
-- **Relation to prior work:** [Giannou et al. (2023), *Looped Transformers as Programmable Computers*](https://arxiv.org/abs/2301.13196) established that looped transformers with fixed weights can emulate universal computers; [Tracr (Lindner et al., 2023)](https://arxiv.org/abs/2301.05062) compiles RASP programs into *per-program* transformer weights. `loopgate` builds on that lineage with **one fixed universal 33.4 KB netlist interpreter** where programs live in the tokens — making **heterogeneous multi-circuit batching** (`4,096` different circuits in one forward pass) trivial.
-- **Concrete engineering contributions:** (1) An explicit, inspectable **146-weight ISA** ([`src/write_weights.py`](src/write_weights.py)) that programs a universal clocked computer into standard attention + ReLU with zero black-box mystery, (2) bounded 7-bit bipolar addressing + `τ(z)` deadband snapping keeping native PyTorch FP16/BF16 **100% exact** without `float64`/`1e13`-logit hacks, (3) a single-launch persistent Triton kernel on consumer Blackwell (`sm_120`) hitting `1.30M` distinct circuits/sec (`10–11×` vs TF32 CUDA Graphs), and (4) a live zero-backend WebGPU fractal, custom-logic compiler, and **surgical weight-ablation lab**.
+- **Relation to prior work:** [Pérez et al. (2021), *Attention is Turing-Complete*](https://jmlr.org/papers/v22/20-302.html) and [Giannou et al. (2023), *Looped Transformers as Programmable Computers*](https://arxiv.org/abs/2301.13196) established that looped transformers with fixed weights can emulate universal computers; [Weiss et al. (2021), *Thinking Like Transformers*](https://arxiv.org/abs/2106.06981) introduced RASP and [Tracr (Lindner et al., 2023)](https://arxiv.org/abs/2301.05062) compiles RASP programs into *per-program* transformer weights; [Fan et al. (2024), *Looped Transformers for Length Generalization*](https://arxiv.org/abs/2409.15647) studies how looped transformers generalize across depth under step-wise gradient training. `loopgate` builds on that lineage with **one fixed 33.4 KB netlist interpreter** where programs live in the tokens — making **heterogeneous multi-circuit batching** (`4,096` different circuits in one forward pass) trivial.
+- **Explicit numerical trade-off:** Avoiding `float64` and `1e13`-logit hacks is not free — `loopgate` buys bounded `max |logit| = 70` (with 1-bit Hamming separation giving a `20.0` logit margin and `≤ 127 · e⁻²⁰ ≈ 2.6 × 10⁻⁷` softmax leakage, keeping native FP16/BF16 **100% exact**) by fixing a 7-bit bipolar address space (`N ≤ 128` gates).
+- **Concrete engineering contributions:** (1) An explicit, inspectable **146-weight ISA** ([`src/write_weights.py`](src/write_weights.py)) that compiles a clocked digital interpreter into standard attention + ReLU, (2) bounded 7-bit bipolar addressing + `τ(z)` deadband snapping for exact native FP16/BF16, (3) a single-launch persistent Triton kernel on consumer Blackwell (`sm_120`) hitting `1.30M` distinct circuits/sec (`10–11×` vs TF32 CUDA Graphs), and (4) a live zero-backend WebGPU fractal, custom-logic compiler, and **surgical weight-ablation lab**.
 - **Speedup scope:** GPU latency and throughput comparisons measure **execution tiers of the same looped transformer**, not against conventional logic simulators.
-
----
-
-## Demo
-
-![loopgate 15-second live visualizer demo: Rule 110 fractal, live surgical weight-space ablation (XOR to OR and scratch explosion), 8-bit Fibonacci state machine, and custom logic DSL compiler](artifacts/demo/loopgate_demo.gif)
-
-*15-second capture of the zero-backend visualizer (`web/`) running on the exact same frozen 33.4 KB weights: **0–4s** Turing-complete 24-cell Rule 110 (`120` nodes) evolving `g0 → g28` on all `146` looped-block weights; **4–8s** live surgical ablation via the 60s Tour — muting `XOR_and` (`-10` weights, degrading `XOR → OR` live with `40 / 120` mismatches), muting `wipe_scratch_a` (`-4` weights, causing residual scratch explosion), and restoring `146 / 146` weights; **8–11.5s** clocked 8-bit Fibonacci machine counting `0 → 233`; **11.5–15s** live Custom DSL compiling a 2-bit multiplier (`3 × 3 = 9`) with Head 1 / Head 2 attention arcs. Try the live ablation deep link directly: [`#circuit=rule110_24&ablate=gate_XOR_and`](https://carloflores.com/loopgate/#circuit=rule110_24&ablate=gate_XOR_and).*
-
 ---
 
 ## 1. How the 146 Nonzero Weights Work (Weight-Space ISA)
@@ -94,7 +88,7 @@ Open the **Weight-Space ISA & Ablation** panel in the [live visualizer](https://
 
 ## 2. Execution-Tier Latency Ladder (`B=1`, RTX 5070 Ti `sm_120`)
 
-![Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4x (11.4x vs TF32)](artifacts/charts/latency_ladder.svg)
+![Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4x (11.5x vs TF32)](artifacts/charts/latency_ladder.svg)
 
 Measured with pre-resident CUDA tensors on **NVIDIA GeForce RTX 5070 Ti** (`sm_120`, 70 SMs, 16,302.6 MiB, PyTorch `2.9.0+cu128`, Triton `3.5.0`, CUDA `12.8`). All timings are `triton.testing.do_bench` medians (`warmup=50 ms`, `rep=200 ms`, `batch_size=1`), excluding compile and host-to-device copy overhead. `torch._dynamo.reset()` runs per `(circuit, R)` to avoid cache-limit fallbacks.
 
@@ -185,20 +179,19 @@ Suites evaluated at each circuit's combinational depth:
 
 **Why additive vs multiplicative diverge by 2×–5×:** The compiled weights are **`97.29%` sparse** (`8,126` exact zeros out of `8,352` parameters). Multiplicative noise `W · (1 + ε)` leaves every structural zero identically zero, while additive noise `W + ε` fills all `8,126` zeros with dense Gaussian cross-talk across channels and recurrent steps.
 
-### Analytic 146 Weights vs. Gradient Descent (`AdamW`)
+### Off-the-Shelf `AdamW` Probe vs. Analytic 146 Weights
 
-Does standard gradient descent recover this same universal circuit interpreter on the **exact same `8,352`-parameter architecture** (`5,152` trainable looped-block parameters, fixed identity `w_embed`/`w_out`)? [`scripts/bench_sgd_vs_analytic.py`](scripts/bench_sgd_vs_analytic.py) trains two `AdamW` regimes for `2,000` steps (`batch_size=128`, cosine LR, all-node `CH_VAL` MSE over `8` recurrent steps) on `2,048` seeded DAGs (`≤ 32` nodes) on an RTX 5070 Ti (`12.1–12.4 s` per run) and evaluates on held-out in-distribution DAGs plus deeper out-of-distribution circuits:
+What happens if you run a minimal, off-the-shelf `AdamW` training loop on the **exact same unnormalized `8,352`-parameter architecture** (`5,152` trainable looped-block parameters, fixed identity `w_embed`/`w_out`, fixed `attn_scale=10.0`)? [`scripts/bench_sgd_vs_analytic.py`](scripts/bench_sgd_vs_analytic.py) trains two `AdamW` regimes for `2,000` steps (`batch_size=128`, cosine LR, final-step-only all-node `CH_VAL` MSE at `R=8`, `seed=42`) on a static set of `2,048` seeded DAGs (`≤ 32` nodes, depth `≤ 7`) on an RTX 5070 Ti (`12.1–12.4 s` per run):
 
-![Analytic 146 weights vs. 2,000 steps of AdamW from random init and noisy analytic init](artifacts/charts/sgd_vs_analytic.svg)
+![Analytic 146 weights vs. 2,000 steps of off-the-shelf AdamW from random init and noisy analytic init](artifacts/charts/sgd_vs_analytic.svg)
 
-| Regime (Same 8,352-Param Architecture) | Training Steps | Nonzero Block Weights | Fuzzed DAGs (ID, depth ≤ 8) | 4-bit ALU (OOD, depth 11) | 8-bit Adder (OOD, depth 17) |
+| Regime (Same 8,352-Param Architecture) | Training Steps | Nonzero Block Weights | Fuzzed DAGs (ID, depth ≤ 7) | 4-bit ALU (OOD, depth 11) | 8-bit Adder (OOD, depth 17) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **Analytic Weight-Space ISA (`weights.bin`)** | `0` | **`146`** | **`100.0%`** exact (`100.0%` bit) | **`100.0%`** exact (`100.0%` bit) | **`100.0%`** exact (`100.0%` bit) |
-| **`AdamW` from `analytic + N(0, 0.015²)`** | `2,000` (`12.1s`) | `5,152` dense | **`99.0%`** exact (`99.7%` bit) | `3.1%` exact (`54.4%` bit) | `0.0%` exact (`50.5%` bit) |
-| **`AdamW` from random init (`scratch`)** | `2,000` (`12.4s`) | `5,152` dense | `20.8%` exact (`56.6%` bit) | `3.1%` exact (`57.5%` bit) | `0.0%` exact (`43.6%` bit) |
+| **Off-the-shelf `AdamW` (`analytic + N(0, 0.015²)`)** | `2,000` (`12.1s`) | `5,152` dense | **`99.0%`** exact (`99.7%` bit) | `3.1%` exact (`54.4%` bit) | `0.0%` exact (`50.5%` bit) |
+| **Off-the-shelf `AdamW` (Xavier random init)** | `2,000` (`12.4s`) | `5,152` dense | `20.8%` exact (`56.6%` bit) | `3.1%` exact (`57.5%` bit) | `0.0%` exact (`43.6%` bit) |
 
-- **From scratch (`sgd_scratch`):** `AdamW` stalls near chance (`20.8%` exact on held-out DAGs, `0.0%` on 8-bit Adder) because learning sharp bipolar pointer dereferencing and exact residual-stream register erasure jointly through an 8-step unrolled recurrence is an ill-conditioned optimization landscape.
-- **From perturbed analytic init (`sgd_noisy_recovery`):** Even when initialized right next to the exact solution (`σ = 0.015`, where step-0 exactness is `38.5%` on DAGs and `17.2%` on 4-bit ALU), `AdamW` recovers **`99.0%`** exact accuracy on in-distribution depth-≤8 DAGs — **yet collapses on deeper OOD circuits** (`3.1%` on 4-bit ALU at depth 11, `0.0%` on 8-bit Adder at depth 17). Dense gradient updates overfit the 8-step training horizon and leave small nonzero drift across the `5,006` structurally zero weights that compounds across deeper recurrent loops. Reproduce with `python -m scripts.bench_sgd_vs_analytic` (`artifacts/sgd_vs_analytic.json`).
+- **Scope & caveats (this is a diagnostic probe, not a proof that SGD cannot learn circuit execution):** Standard Xavier init through 8 unnormalized residual steps with fixed `attn_scale=10.0` initially explodes (`train_loss = 283.85` at step 100 before settling to `0.225`), and supervising only the final step `R=8` with L2 weight decay (`1e-4`) gives the optimizer zero incentive to enforce fixed-point stability for `t > 8` or prune the `5,006` perturbed structural zeros back to exact `0`. Reaching OOD depth generalization with SGD typically requires ReZero/small-output init, multi-horizon step-wise supervision (`t = 1..R`, as in [Fan et al., 2024](https://arxiv.org/abs/2409.15647)), online data streaming, curriculum scheduling, or L1 sparsity — which is precisely why having an exact `146`-weight ground-truth solution in the same architecture is useful as a benchmark. Reproduce with `python -m scripts.bench_sgd_vs_analytic` (`artifacts/sgd_vs_analytic.json`).
 
 ---
 
@@ -245,6 +238,7 @@ AST tests in [`tests/test_runner_generic.py`](tests/test_runner_generic.py) enfo
 
 - **128-node circuit ceiling:** 7-bit bipolar addresses cap a single circuit at `128` gates (enough for 24-cell periodic Rule 110 at `120` nodes, 8-bit Fibonacci at `50` nodes, and 4-bit ALU at `70` nodes).
 - **TF32 matmuls in Triton:** Triton uses TF32 dots for `Q/K/V`, `QK^T`, `PV`, `W_o`, and `W1`, with FP32 softmax and `tf32x3` on `W2`. Measured `CH_VAL` drift stays `< 4e-6` even at `B=4,096, R=32`.
+- **Identity `w_embed`/`w_out` shortcut in Triton:** When `w_embed` and `w_out` are exact identity matrices, `src/triton_persistent.py` sets `apply_embed_out=False` to skip those two outside-the-loop matmuls, whereas `src/runner.py:run_torch` executes them (a small constant overhead relative to `R ≥ 16` loop iterations).
 - **Sequential `clk_pulse` contract:** Synchronous circuits run `clk_pulse=0` settling ticks followed by a single `clk_pulse=1` capture tick (see [`src/sim_oracle.py`](src/sim_oracle.py)).
 - **CI WebGPU coverage:** Automated pytest checks run the pure-JS `f32` reference engine + static WGSL shader/layout checks rather than headless GPU WebGPU execution.
 
@@ -253,18 +247,24 @@ AST tests in [`tests/test_runner_generic.py`](tests/test_runner_generic.py) enfo
 ## 7. One-Command Reproduction & Live Visualizer
 
 ```bash
-# Optional: regenerate golden_trace.json (weights.bin stays byte-for-byte identical)
-~/activation-steering-lab/.venv/bin/python -m src.write_weights
+# Install dependencies (Python >= 3.12; add `[gpu]` on Linux/CUDA for Triton)
+pip install -e ".[dev]"
 
-# Run B=1 latency ladder, heterogeneous B=1..4096 batch bench, noise sweep, charts, and full tests
-~/activation-steering-lab/.venv/bin/python -m scripts.bench_latency && \
-~/activation-steering-lab/.venv/bin/python -m scripts.bench_heterogeneous_batch && \
-~/activation-steering-lab/.venv/bin/python -m scripts.bench_precision_noise && \
-~/activation-steering-lab/.venv/bin/python -m scripts.generate_charts && \
-~/activation-steering-lab/.venv/bin/pytest -q
+# Run the full test suite (87 tests, CPU or GPU)
+pytest -q
+
+# Optional: regenerate golden_trace.json (weights.bin stays byte-for-byte identical)
+python -m src.write_weights
+
+# Run GPU benchmarks, precision/noise sweep, AdamW probe, and regenerate SVG charts
+python -m scripts.bench_latency && \
+python -m scripts.bench_heterogeneous_batch && \
+python -m scripts.bench_precision_noise && \
+python -m scripts.bench_sgd_vs_analytic && \
+python -m scripts.generate_charts
 
 # Or run the zero-backend visualizer locally (also hosted at https://carloflores.com/loopgate/)
-python3 -m http.server 8000
+python -m http.server 8000
 # Open http://localhost:8000/web/
 ```
 
@@ -283,8 +283,9 @@ python3 -m http.server 8000
 | [`scripts/bench_latency.py`](scripts/bench_latency.py) | 5-tier `B=1` CUDA latency ladder (including TF32-matched CUDA Graphs) |
 | [`scripts/bench_heterogeneous_batch.py`](scripts/bench_heterogeneous_batch.py) | Heterogeneous `B = 1 → 4,096` multi-circuit batching throughput benchmark |
 | [`scripts/bench_precision_noise.py`](scripts/bench_precision_noise.py) | FP64/FP32/BF16/FP16 precision sweep & additive/multiplicative noise collapse sweep |
+| [`scripts/bench_sgd_vs_analytic.py`](scripts/bench_sgd_vs_analytic.py) | Off-the-shelf `AdamW` probe vs. analytic `146`-weight baseline (`artifacts/sgd_vs_analytic.json`) |
 | [`scripts/generate_charts.py`](scripts/generate_charts.py) | Zero-dependency stdlib editorial SVG chart generator |
 | [`scripts/export_static_site.py`](scripts/export_static_site.py) | Self-contained static bundle exporter for Cloudflare Pages / GitHub Pages |
 | [`web/`](web/) | Pure-`f32` WGSL compute shader + interactive Rule 110 / Fibonacci / Custom DSL visualizer |
 | [`artifacts/`](artifacts/) | Unchanged exported weights (`weights.bin`), metadata, golden traces, benchmark JSONs, charts, and demo media |
-| [`tests/`](tests/) | 86 unit, AST-purity, compiler parity, Rule 110/Fibonacci, heterogeneous batching, SMEM/PTX, and JS/WGSL tests |
+| [`tests/`](tests/) | 87 unit, AST-purity, compiler parity, Rule 110/Fibonacci, heterogeneous batching, SMEM/PTX, and JS/WGSL tests |

@@ -4,10 +4,10 @@ Trains the exact same 8,352-parameter looped transformer architecture (`src/runn
 `d_model=40, n_heads=2, d_head=8, d_ff=32, attn_scale=10.0`, no norm) on 2,048 seeded
 combinational DAGs (dense all-node `CH_VAL` supervision) under two regimes:
 
-  1. `sgd_scratch`: Random initialization trained from scratch with AdamW (600 steps).
+  1. `sgd_scratch`: Random initialization trained from scratch with AdamW (2,000 steps).
   2. `sgd_noisy_recovery`: Analytic 146-weight solution perturbed with additive Gaussian
      noise (`sigma = 0.015`, collapsed well below 50% exact output), then fine-tuned
-     with AdamW (600 steps) to test whether SGD can recover the analytic deadband basin.
+     with AdamW (2,000 steps) to test whether SGD can recover the analytic deadband basin.
 
 Evaluated on the same held-out suites as `scripts/bench_precision_noise.py`:
   - `fuzzed_dags` (24 held-out DAGs x 4 inputs = 96 evals, depth <= 7)
@@ -415,7 +415,7 @@ def main() -> None:
     analytic_eval = _evaluate_weights(analytic_t, suites)
     print(f"[sgd-vs-analytic] analytic_146: {analytic_eval}")
 
-    # 2. Train from random scratch (AdamW, 600 steps)
+    # 2. Train from random scratch (AdamW, 2,000 steps)
     scratch = _train_regime(
         name="sgd_scratch",
         mode="scratch",

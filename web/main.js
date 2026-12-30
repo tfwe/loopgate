@@ -136,6 +136,7 @@ function cacheDom() {
     'noise-reseed', 'noise-seed-val', 'noise-sigma', 'noise-sigma-val',
     'fp16-toggle', 'margin-value', 'margin-bar-fill', 'margin-meter', 'mismatch-banner',
     'tour-bar', 'btn-share-link', 'btn-tour-dismiss',
+    'stage-ablation-banner', 'stage-ablation-text', 'btn-stage-restore',
     'isa-active-count', 'btn-isa-restore', 'ablation-presets', 'ablation-note', 'isa-list',
     'stage-circuit-name', 'stage-subtitle', 'view-mode-switch', 'backend-switch',
     'fallback-note', 'fib-tape',
@@ -1043,7 +1044,7 @@ function renderAll() {
   }
 
   // Telemetry & headers
-  dom['tel-params'].textContent = `${state.artifacts.meta.param_count.toLocaleString()} / ${Math.round(state.artifacts.meta.byte_size / 1024)} KB`;
+  dom['tel-params'].textContent = `${Math.max(0, WEIGHT_SPACE_TOTAL_NNZ - state.ablatedNnz)} / ${WEIGHT_SPACE_TOTAL_NNZ} ISA`;
   const backendBadge = dom['tel-backend'];
   const isGPU = state.lastBackend === 'webgpu-f32';
   backendBadge.textContent = isGPU ? 'WebGPU f32' : 'JS f32';
@@ -1765,8 +1766,7 @@ function syncIsaPanelUI() {
   }
 
   if (dom['tel-params']) {
-    dom['tel-params'].textContent =
-      mutedCount > 0 ? `${activeNnz} / 146 ISA` : '8,352 / 33 KB';
+    dom['tel-params'].textContent = `${activeNnz} / ${WEIGHT_SPACE_TOTAL_NNZ} ISA`;
   }
 
   if (dom['ablation-note']) {
@@ -1786,6 +1786,18 @@ function syncIsaPanelUI() {
       dom['ablation-note'].textContent =
         `${mutedCount} primitives muted (-${state.ablatedNnz} nonzero weights zeroed live): ` +
         Array.from(state.mutedPrimitives).join(', ');
+    }
+  }
+
+  if (dom['stage-ablation-banner'] && dom['stage-ablation-text']) {
+    if (mutedCount === 0) {
+      dom['stage-ablation-banner'].classList.add('hidden');
+      dom['stage-ablation-text'].textContent = '';
+    } else {
+      dom['stage-ablation-banner'].classList.remove('hidden');
+      dom['stage-ablation-text'].textContent = dom['ablation-note']
+        ? dom['ablation-note'].textContent
+        : `${mutedCount} primitives muted (-${state.ablatedNnz}w).`;
     }
   }
 
@@ -1832,6 +1844,12 @@ function bindEvents() {
       btn.addEventListener('click', () => {
         runTourStep(Number(btn.dataset.tourStep));
       });
+    });
+  }
+  if (dom['btn-stage-restore']) {
+    dom['btn-stage-restore'].addEventListener('click', () => {
+      state.mutedPrimitives.clear();
+      applyAblations();
     });
   }
   if (dom['btn-share-link']) {

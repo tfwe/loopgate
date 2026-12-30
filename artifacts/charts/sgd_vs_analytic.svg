@@ -83,7 +83,7 @@
   <rect x="784" y="188" width="10" height="10" rx="2" fill="#64748B"/>
   <text x="799" y="197" class="sans" font-size="10" fill="#1E293B">AdamW (scratch)</text>
   <text x="532" y="242" class="sans" font-size="11.5" font-weight="600" fill="#1E293B">Fuzzed DAGs</text>
-  <text x="532" y="257" class="sans" font-size="9.5" fill="#64748B">ID · depth ≤ 8 (n=96)</text>
+  <text x="532" y="257" class="sans" font-size="9.5" fill="#64748B">ID · depth ≤ 7 (n=96)</text>
   <rect x="632" y="226" width="234" height="16" rx="2" fill="#F1F5F9"/>
   <rect x="632" y="226" width="234.0" height="16" rx="2" fill="#0F766E"/>
   <text x="872" y="238" class="mono" font-size="10" font-weight="600" fill="#1E293B">100.0%</text>
