@@ -1,0 +1,460 @@
+{
+  "format_version": 1,
+  "timestamp_utc": "2026-12-30T01:41:11.332241+00:00",
+  "model_param_count": 8352,
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "compute_capability": "sm_120",
+    "multiprocessor_count": 70,
+    "total_memory_mib": 16302.6
+  },
+  "software": {
+    "pytorch_version": "2.9.0+cu128",
+    "triton_version": "3.5.0",
+    "cuda_version": "12.8"
+  },
+  "methodology": {
+    "dtype": "float32",
+    "tf32_matched": true,
+    "heterogeneous_circuits": true,
+    "do_bench_warmup_ms": 50,
+    "do_bench_rep_ms": 200,
+    "notes": "Each batch item b in [0, B) is a distinct digital logic circuit padded with unique-address CONST0 tokens to pad_to. All three tiers run TF32 matmuls on pre-resident CUDA tensors with identical weights (8,352 params, unchanged)."
+  },
+  "verified_kernel_launches": {
+    "N64_R16_B1": 1,
+    "N64_R16_B16": 1,
+    "N64_R16_B70": 1,
+    "N64_R16_B256": 1,
+    "N64_R16_B1024": 1,
+    "N64_R16_B4096": 1,
+    "N128_R16_B1": 1,
+    "N128_R16_B16": 1,
+    "N128_R16_B70": 1,
+    "N128_R16_B256": 1,
+    "N128_R16_B1024": 1,
+    "N128_R16_B4096": 1,
+    "N64_R32_B1": 1,
+    "N64_R32_B70": 1,
+    "N64_R32_B1024": 1,
+    "N64_R32_B4096": 1
+  },
+  "results": [
+    {
+      "pad_to": 64,
+      "num_steps": 16,
+      "batch_size": 1,
+      "unique_topologies": 1,
+      "total_active_nodes": 29,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 2.3228
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.44134
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.0672,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 67.2,
+      "circuits_per_sec": 14881.0,
+      "gate_steps_per_sec": 6904762.2,
+      "speedup_triton_vs_eager_tf32": 34.565,
+      "speedup_triton_vs_cudagraph_tf32": 6.568,
+      "exact_circuits": 1,
+      "val_max_abs_diff": 0.0
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 16,
+      "batch_size": 16,
+      "unique_topologies": 16,
+      "total_active_nodes": 732,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 2.90659
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.49714
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.06723,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 4.202,
+      "circuits_per_sec": 237981.9,
+      "gate_steps_per_sec": 174202766.2,
+      "speedup_triton_vs_eager_tf32": 43.232,
+      "speedup_triton_vs_cudagraph_tf32": 7.394,
+      "exact_circuits": 16,
+      "val_max_abs_diff": 1.788e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 16,
+      "batch_size": 70,
+      "unique_topologies": 70,
+      "total_active_nodes": 2935,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 2.14973
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.47774
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.06925,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 0.9893,
+      "circuits_per_sec": 1010859.5,
+      "gate_steps_per_sec": 678142345.7,
+      "speedup_triton_vs_eager_tf32": 31.044,
+      "speedup_triton_vs_cudagraph_tf32": 6.899,
+      "exact_circuits": 70,
+      "val_max_abs_diff": 1.788e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 16,
+      "batch_size": 256,
+      "unique_topologies": 256,
+      "total_active_nodes": 10495,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 2.62642
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 1.06592
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.21882,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 0.8547,
+      "circuits_per_sec": 1169932.7,
+      "gate_steps_per_sec": 767402759.0,
+      "speedup_triton_vs_eager_tf32": 12.003,
+      "speedup_triton_vs_cudagraph_tf32": 4.871,
+      "exact_circuits": 256,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 16,
+      "batch_size": 1024,
+      "unique_topologies": 1024,
+      "total_active_nodes": 43075,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 6.37179
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 4.19715
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.78506,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 0.7667,
+      "circuits_per_sec": 1304365.6,
+      "gate_steps_per_sec": 877899161.8,
+      "speedup_triton_vs_eager_tf32": 8.116,
+      "speedup_triton_vs_cudagraph_tf32": 5.346,
+      "exact_circuits": 1024,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 16,
+      "batch_size": 4096,
+      "unique_topologies": 4096,
+      "total_active_nodes": 172070,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 38.75734
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 31.06288
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 3.37504,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 0.824,
+      "circuits_per_sec": 1213615.3,
+      "gate_steps_per_sec": 815729607.0,
+      "speedup_triton_vs_eager_tf32": 11.484,
+      "speedup_triton_vs_cudagraph_tf32": 9.204,
+      "exact_circuits": 4096,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 128,
+      "num_steps": 16,
+      "batch_size": 1,
+      "unique_topologies": 1,
+      "total_active_nodes": 29,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 2.28653
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.53525
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.14301,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 143.008,
+      "circuits_per_sec": 6992.6,
+      "gate_steps_per_sec": 3244573.9,
+      "speedup_triton_vs_eager_tf32": 15.989,
+      "speedup_triton_vs_cudagraph_tf32": 3.743,
+      "exact_circuits": 1,
+      "val_max_abs_diff": 0.0
+    },
+    {
+      "pad_to": 128,
+      "num_steps": 16,
+      "batch_size": 16,
+      "unique_topologies": 16,
+      "total_active_nodes": 1269,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 2.33206
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.52453
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.14502,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 9.064,
+      "circuits_per_sec": 110326.6,
+      "gate_steps_per_sec": 140004411.5,
+      "speedup_triton_vs_eager_tf32": 16.081,
+      "speedup_triton_vs_cudagraph_tf32": 3.617,
+      "exact_circuits": 16,
+      "val_max_abs_diff": 1.788e-06
+    },
+    {
+      "pad_to": 128,
+      "num_steps": 16,
+      "batch_size": 70,
+      "unique_topologies": 70,
+      "total_active_nodes": 6408,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 3.0969
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.90096
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.1471,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 2.1015,
+      "circuits_per_sec": 475853.8,
+      "gate_steps_per_sec": 696976312.2,
+      "speedup_triton_vs_eager_tf32": 21.052,
+      "speedup_triton_vs_cudagraph_tf32": 6.125,
+      "exact_circuits": 70,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 128,
+      "num_steps": 16,
+      "batch_size": 256,
+      "unique_topologies": 256,
+      "total_active_nodes": 22736,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 5.1776
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 2.74426
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.57056,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 2.2287,
+      "circuits_per_sec": 448682.0,
+      "gate_steps_per_sec": 637577141.3,
+      "speedup_triton_vs_eager_tf32": 9.075,
+      "speedup_triton_vs_cudagraph_tf32": 4.81,
+      "exact_circuits": 256,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 128,
+      "num_steps": 16,
+      "batch_size": 1024,
+      "unique_topologies": 1024,
+      "total_active_nodes": 90675,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 27.90458
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 19.45478
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 2.33574,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 2.281,
+      "circuits_per_sec": 438404.2,
+      "gate_steps_per_sec": 621129738.3,
+      "speedup_triton_vs_eager_tf32": 11.947,
+      "speedup_triton_vs_cudagraph_tf32": 8.329,
+      "exact_circuits": 1024,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 128,
+      "num_steps": 16,
+      "batch_size": 4096,
+      "unique_topologies": 4096,
+      "total_active_nodes": 360765,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 123.3152
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 94.63573
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 9.24509,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 2.2571,
+      "circuits_per_sec": 443046.1,
+      "gate_steps_per_sec": 624357522.1,
+      "speedup_triton_vs_eager_tf32": 13.338,
+      "speedup_triton_vs_cudagraph_tf32": 10.236,
+      "exact_circuits": 4096,
+      "val_max_abs_diff": 1.907e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 32,
+      "batch_size": 1,
+      "unique_topologies": 1,
+      "total_active_nodes": 29,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 4.55619
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.87958
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.12864,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 128.64,
+      "circuits_per_sec": 7773.6,
+      "gate_steps_per_sec": 7213930.6,
+      "speedup_triton_vs_eager_tf32": 35.418,
+      "speedup_triton_vs_cudagraph_tf32": 6.838,
+      "exact_circuits": 1,
+      "val_max_abs_diff": 0.0
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 32,
+      "batch_size": 70,
+      "unique_topologies": 70,
+      "total_active_nodes": 2935,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 4.54742
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 0.95235
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 0.13072,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 1.8674,
+      "circuits_per_sec": 535495.7,
+      "gate_steps_per_sec": 718482227.7,
+      "speedup_triton_vs_eager_tf32": 34.788,
+      "speedup_triton_vs_cudagraph_tf32": 7.285,
+      "exact_circuits": 70,
+      "val_max_abs_diff": 3.695e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 32,
+      "batch_size": 1024,
+      "unique_topologies": 1024,
+      "total_active_nodes": 43075,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 13.4036
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 8.79357
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 1.55098,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 1.5146,
+      "circuits_per_sec": 660229.4,
+      "gate_steps_per_sec": 888730687.2,
+      "speedup_triton_vs_eager_tf32": 8.642,
+      "speedup_triton_vs_cudagraph_tf32": 5.67,
+      "exact_circuits": 1024,
+      "val_max_abs_diff": 3.815e-06
+    },
+    {
+      "pad_to": 64,
+      "num_steps": 32,
+      "batch_size": 4096,
+      "unique_topologies": 4096,
+      "total_active_nodes": 172070,
+      "tiers": {
+        "pytorch_eager_tf32": {
+          "batch_latency_ms": 80.05557
+        },
+        "torch_compile_cudagraph_tf32": {
+          "batch_latency_ms": 62.85254
+        },
+        "triton_persistent": {
+          "batch_latency_ms": 6.89037,
+          "kernel_launches": 1
+        }
+      },
+      "per_circuit_us": 1.6822,
+      "circuits_per_sec": 594453.0,
+      "gate_steps_per_sec": 799121325.9,
+      "speedup_triton_vs_eager_tf32": 11.618,
+      "speedup_triton_vs_cudagraph_tf32": 9.122,
+      "exact_circuits": 4096,
+      "val_max_abs_diff": 3.815e-06
+    }
+  ]
+}

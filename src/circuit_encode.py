@@ -279,3 +279,74 @@ def decode_outputs(
     if len(node_vals) != circuit.num_nodes:
         raise ValueError(f"Decoded {len(node_vals)} nodes, expected {circuit.num_nodes}")
     return [node_vals[oid] for oid in circuit.output_ids]
+
+
+def pack_heterogeneous_batch(
+    items: Sequence[
+        tuple[Circuit, Mapping[int, int] | Sequence[int]]
+        | tuple[Circuit, Mapping[int, int] | Sequence[int], Mapping[int, int] | None]
+    ],
+    *,
+    pad_to: int | None = None,
+    clk_pulse: int | bool = 0,
+    dtype: np.dtype[Any] | type[np.floating[Any]] | torch.dtype = np.float32,
+    as_torch: bool = False,
+    device: torch.device | str | None = None,
+) -> np.ndarray | torch.Tensor:
+    """Pack heterogeneous circuits of varying sizes into one `(B, seq_len, D_MODEL)` batch.
+
+    Unused trailing slots `k >= circuit.num_nodes` are filled with isolated `CONST0`
+    dummy nodes carrying unique 7-bit bipolar addresses `k`, preventing any active node
+    from attending to padding tokens (softmax leakage <= e^{-20}).
+    """
+    if not items:
+        raise ValueError("items must contain at least one circuit")
+
+    max_nodes = max(entry[0].num_nodes for entry in items)
+    seq_len = max_nodes if pad_to is None else int(pad_to)
+    if not (max_nodes <= seq_len <= MAX_NODES):
+        raise ValueError(
+            f"pad_to={seq_len} must satisfy max_nodes ({max_nodes}) <= pad_to <= {MAX_NODES}"
+        )
+
+    clk_val = _validate_bit(clk_pulse, name="clk_pulse")
+    np_dtype = np.float32 if isinstance(dtype, torch.dtype) else dtype
+
+    # Precompute isolated CONST0 padding template with unique 7-bit node addresses.
+    pad_template = np.zeros((seq_len, D_MODEL), dtype=np_dtype)
+    const0_ch = GATE_TYPE_TO_CH[GateType.CONST0]
+    for k in range(seq_len):
+        addr = encode_node_id(k, dtype=np_dtype)
+        pad_template[k, SELF_ID_SLICE] = addr
+        pad_template[k, FANIN_A_ID_SLICE] = addr
+        pad_template[k, FANIN_B_ID_SLICE] = addr
+        pad_template[k, const0_ch] = 1.0
+        pad_template[k, CH_VAL] = 0.0
+        pad_template[k, CH_SCRATCH_A] = 0.0
+        pad_template[k, CH_SCRATCH_B] = 0.0
+        pad_template[k, CH_CLK_PULSE] = clk_val
+
+    batch_size = len(items)
+    batch = np.broadcast_to(pad_template, (batch_size, seq_len, D_MODEL)).copy()
+
+    for b, entry in enumerate(items):
+        if len(entry) == 2:
+            circuit, inputs = entry
+            dff_state = None
+        elif len(entry) == 3:
+            circuit, inputs, dff_state = entry
+        else:
+            raise ValueError(f"Each item must be a 2- or 3-tuple, got length {len(entry)}")
+        encoded = encode_circuit(
+            circuit,
+            inputs,
+            clk_pulse=clk_pulse,
+            dff_state=dff_state,
+            dtype=np_dtype,
+        )
+        batch[b, : circuit.num_nodes, :] = encoded
+
+    if as_torch or isinstance(dtype, torch.dtype):
+        torch_dtype = dtype if isinstance(dtype, torch.dtype) else torch.float32
+        return torch.as_tensor(batch, dtype=torch_dtype, device=device)
+    return batch

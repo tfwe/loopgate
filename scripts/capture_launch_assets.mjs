@@ -38,7 +38,7 @@ const MIME_TYPES = Object.freeze({
 const VIEW_W = 1280;
 const VIEW_H = 720;
 const FPS = 30;
-const TOTAL_FRAMES = 360; // 12.0s exact
+const TOTAL_FRAMES = 450; // 15.0s exact
 const MAX_MP4_BYTES = 10 * 1024 * 1024;
 const MAX_GIF_BYTES = 8 * 1024 * 1024;
 
@@ -88,9 +88,32 @@ const COMPACT_CAPTURE_CSS = `
     padding: 2px !important;
   }
   .seg-btn {
-    padding: 3.5px 4px !important;
-    font-size: 10.5px !important;
+    padding: 3px 3px !important;
+    font-size: 9.8px !important;
   }
+  .custom-editor-box {
+    padding: 5px 6px !important;
+    gap: 4px !important;
+    margin-bottom: 5px !important;
+  }
+  .custom-dsl-input {
+    min-height: 78px !important;
+    height: 82px !important;
+    padding: 4px 6px !important;
+    font-size: 9.2px !important;
+    line-height: 1.32 !important;
+  }
+  .compile-status { font-size: 8.8px !important; }
+  .fib-tape {
+    padding: 4px 10px !important;
+    gap: 4px !important;
+  }
+  .fib-pill {
+    min-width: 36px !important;
+    padding: 2px 4px !important;
+  }
+  .fib-pill .fib-idx { font-size: 7.5px !important; }
+  .fib-pill .fib-val { font-size: 10px !important; }
   .preset-row, .chip-row {
     gap: 4px !important;
     margin-bottom: 6px !important;
@@ -389,7 +412,7 @@ async function captureVisualizerFrames(browser, port, framesDir, posterPath) {
 
     await page.goto(`http://127.0.0.1:${port}/web/`, { waitUntil: 'networkidle' });
     await page.waitForSelector('#loading-overlay.hidden', { state: 'attached', timeout: 15000 });
-    await page.waitForSelector('#layer-nodes .gate-node', { state: 'visible', timeout: 15000 });
+    await page.waitForSelector('#layer-nodes .r110-cell', { state: 'visible', timeout: 15000 });
     await page.addStyleTag({ content: COMPACT_CAPTURE_CSS });
     await page.evaluate(() => document.fonts.ready);
     await waitPaint(page);
@@ -412,64 +435,65 @@ async function captureVisualizerFrames(browser, port, framesDir, posterPath) {
     }
     console.log(`Viewport check OK: ${JSON.stringify(bounds)}`);
 
-    // Start at adder_4bit ripple_15_plus_1, t=0, with cout1 (node 18) selected for attention arcs.
+    // Start on Rule 110 (Classic Seed), generation 0, ready to grow live.
     await page.locator('#btn-step-reset').click();
-    await selectGateByIndex(page, 18);
+    await waitPaint(page);
 
-    const stepFrames = new Map([
-      [9, 1],
-      [17, 2],
-      [25, 3],
-      [33, 4],
-      [41, 5],
-      [49, 6],
-      [57, 7],
-      [65, 8],
-      [73, 9],
-    ]);
-
-    const b0Btn = page.locator('.bit-btn', { hasText: 'b0' });
     let posterSaved = false;
 
     for (let f = 0; f < TOTAL_FRAMES; f += 1) {
       const tickStart = Date.now();
 
-      // 0.0-3.0s (frames 0..89): Animate carry wave t=0..9 on adder_4bit (15+1).
-      if (stepFrames.has(f)) {
+      // 0.0-5.5s (frames 0..164): Rule 110 fractal g0->g28 (28 clicks), noise melt sigma 0->0.008, snap back.
+      if (f >= 4 && f <= 85 && (f - 4) % 3 === 0) {
         await page.locator('#btn-step-next').click();
-        const nextT = stepFrames.get(f);
-        if (nextT === 6) {
-          await selectGateByIndex(page, 23); // cout2
-        } else if (nextT === 8) {
-          await selectGateByIndex(page, 28); // cout3
-        } else {
-          await waitPaint(page);
-        }
-      }
-
-      // 3.0-6.0s (frames 90..179): Live input bit toggle b0: 15+1=16 -> 15+0=15 -> 15+1=16.
-      if (f === 90) {
-        await b0Btn.click();
         await waitPaint(page);
-      } else if (f === 135) {
-        await b0Btn.click();
-        await waitPaint(page);
-      }
-
-      // 6.0-10.0s (frames 180..299): Sweep Gaussian noise sigma 0.000 -> 0.010, hold, then snap back to 0.000.
-      if (f >= 180 && f <= 239 && (f - 180) % 6 === 0) {
-        const stepIdx = Math.floor((f - 180) / 6) + 1; // 1..10
+      } else if (f >= 98 && f <= 130 && (f - 98) % 4 === 0) {
+        const stepIdx = Math.floor((f - 98) / 4); // 0..8
         const sigma = Number((stepIdx * 0.001).toFixed(3));
         await setSigma(page, sigma);
-      } else if (f === 288) {
+      } else if (f === 148) {
         await page.locator('.chip[data-sigma="0"]').click();
         await waitPaint(page);
+      }
+
+      // 5.5-10.0s (frames 165..299): 8-bit Fibonacci state machine 0 -> 233 (13 clicks).
+      if (f === 165) {
+        await page.locator('#circuit-selector .seg-btn[data-circuit="fibonacci_8bit"]').click();
+        await page.waitForSelector('#fib-tape:not(.hidden)', { state: 'visible', timeout: 15000 });
+        await page.locator('#btn-step-reset').click();
+        await waitPaint(page);
+      } else if (f >= 175 && f <= 259 && (f - 175) % 7 === 0) {
+        await page.locator('#btn-step-next').click();
+        await waitPaint(page);
+      }
+
+      // 10.0-15.0s (frames 300..449): Live Custom Logic Compiler (2-bit Multiplier -> 3x3=9 + attn arcs).
+      if (f === 300) {
+        await page.locator('#circuit-selector .seg-btn[data-circuit="custom"]').click();
+        await page.waitForSelector('#custom-editor-box:not(.hidden)', { state: 'visible', timeout: 15000 });
+        await waitPaint(page);
+      } else if (f === 314) {
+        await page.locator('#custom-preset-row .chip', { hasText: '2-bit Mul' }).click();
+        await waitPaint(page);
+      } else if (f === 334) {
+        await page.locator('#btn-compile-dsl').click();
+        await waitPaint(page);
+      } else if (f === 352) {
+        await page.locator('.bit-btn', { hasText: 'a1' }).click();
+        await waitPaint(page);
+      } else if (f === 370) {
+        await page.locator('.bit-btn', { hasText: 'b1' }).click();
+        await waitPaint(page);
+      } else if (f === 388) {
+        const nodeCount = await page.locator('#layer-nodes .gate-node').count();
+        await selectGateByIndex(page, Math.max(0, nodeCount - 1));
       }
 
       const framePath = path.join(framesDir, `frame_${String(f).padStart(4, '0')}.png`);
       await page.screenshot({ path: framePath, type: 'png', fullPage: false });
 
-      if (f === 330 && !posterSaved) {
+      if (f === 156 && !posterSaved) {
         fs.copyFileSync(framePath, posterPath);
         posterSaved = true;
       }
@@ -569,6 +593,10 @@ async function main() {
       path.join(CHARTS_DIR, 'noise_collapse.svg'),
       path.join(CHARTS_DIR, 'noise_collapse.png')
     );
+    const batchSvg = path.join(CHARTS_DIR, 'batch_throughput.svg');
+    if (fs.existsSync(batchSvg)) {
+      await exportSvgToPng2x(browser, batchSvg, path.join(CHARTS_DIR, 'batch_throughput.png'));
+    }
 
     const posterPath = path.join(DEMO_DIR, 'loopgate_poster.png');
     const mp4Path = path.join(DEMO_DIR, 'loopgate_demo.mp4');

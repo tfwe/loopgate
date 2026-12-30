@@ -26,6 +26,7 @@ ARTIFACTS_DIR = REPO_ROOT / "artifacts"
 CHARTS_DIR = ARTIFACTS_DIR / "charts"
 BENCHMARK_JSON = ARTIFACTS_DIR / "benchmark_results.json"
 NOISE_JSON = ARTIFACTS_DIR / "noise_sweep.json"
+BATCH_JSON = ARTIFACTS_DIR / "batch_benchmark_results.json"
 
 # Light editorial palette
 BG = "#FAF9F6"
@@ -668,11 +669,244 @@ def build_noise_chart(noise: dict[str, Any]) -> list[str]:
     return out
 
 
+def _fmt_cps(val: float) -> str:
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:.2f}M/s"
+    if val >= 1_000:
+        return f"{val / 1_000:.1f}K/s"
+    return f"{val:.0f}/s"
+
+
+def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
+    rows: list[dict[str, Any]] = batch_bench["results"]
+    hw = batch_bench["hardware"]
+    sm_count = int(hw["multiprocessor_count"])
+    gpu_short = str(hw["gpu_name"]).replace("NVIDIA GeForce ", "")
+    cc = str(hw["compute_capability"])
+
+    rows_64_r16 = sorted(
+        (r for r in rows if int(r["pad_to"]) == 64 and int(r["num_steps"]) == 16),
+        key=lambda r: int(r["batch_size"]),
+    )
+    rows_128_r16 = sorted(
+        (r for r in rows if int(r["pad_to"]) == 128 and int(r["num_steps"]) == 16),
+        key=lambda r: int(r["batch_size"]),
+    )
+    if not rows_64_r16 or not rows_128_r16:
+        raise ValueError("batch_benchmark_results.json missing N=64 or N=128 (R=16) sweeps")
+
+    peak_row = max(rows_64_r16, key=lambda r: float(r["circuits_per_sec"]))
+    peak_cps = float(peak_row["circuits_per_sec"])
+    peak_b = int(peak_row["batch_size"])
+    peak_us = float(peak_row["per_circuit_us"])
+    peak_sp = float(peak_row["speedup_triton_vs_cudagraph_tf32"])
+
+    width, height = 1060, 565
+    title = (
+        f"Up to {peak_cps / 1_000_000:.2f}M Distinct Circuits/s in 1 Launch "
+        f"({peak_us:.2f} \u00b5s/circ at B={peak_b:,})"
+    )
+    subtitle = (
+        f"{gpu_short} ({cc}, {sm_count} SMs)  \u00b7  Same frozen 8,352-param weights  \u00b7  "
+        f"TF32-matched baselines  \u00b7  100% exact across all B circuits"
+    )
+
+    out = _svg_open(width, height, title)
+    out.append(f'  <rect x="40" y="22" width="36" height="3" fill="{VERMILION}"/>')
+    out.append(f'  <text x="40" y="50" class="sans title">{escape(title)}</text>')
+    out.append(f'  <text x="40" y="70" class="sans subtitle">{escape(subtitle)}</text>')
+
+    # Legend
+    leg_y = 95
+    leg_specs = (
+        ("Persistent Triton (1 launch, grid=B)", VERMILION, 236),
+        ("CUDA Graphs batched (TF32)", TEAL, 198),
+        ("PyTorch eager batched (TF32)", SLATE_MID, 198),
+    )
+    lx_cur = 40.0
+    for lbl, color, lw in leg_specs:
+        out.append(f'  <line x1="{lx_cur:.1f}" y1="{leg_y - 3.5:.1f}" x2="{lx_cur + 16:.1f}" y2="{leg_y - 3.5:.1f}" stroke="{color}" stroke-width="2.6"/>')
+        out.append(f'  <circle cx="{lx_cur + 8:.1f}" cy="{leg_y - 3.5:.1f}" r="2.8" fill="{SURFACE}" stroke="{color}" stroke-width="1.8"/>')
+        out.append(f'  <text x="{lx_cur + 22:.1f}" y="{leg_y:.1f}" class="sans legend">{escape(lbl)}</text>')
+        lx_cur += lw
+
+    # Panel cards
+    out.append(f'  <rect x="40" y="114" width="560" height="392" rx="4" fill="{SURFACE}" stroke="{GRID}" stroke-width="1"/>')
+    out.append(f'  <rect x="620" y="114" width="400" height="392" rx="4" fill="{SURFACE}" stroke="{GRID}" stroke-width="1"/>')
+
+    # Panel A: Log-log throughput vs B (N=64, R=16)
+    out.append('  <text x="58" y="138" class="sans panel-title">A. Heterogeneous Throughput (N=64, R=16)</text>')
+    out.append('  <text x="58" y="154" class="sans panel-sub">Log-log circuits/sec vs distinct circuit batch size B \u2014 higher is better</text>')
+
+    ax0, ax1 = 112.0, 572.0
+    ay0, ay1 = 178.0, 456.0
+    b_ticks = [int(r["batch_size"]) for r in rows_64_r16]
+    min_lb, max_lb = math.log10(0.8), math.log10(5200.0)
+
+    def map_bx(bsz: float) -> float:
+        return ax0 + (math.log10(bsz) - min_lb) / (max_lb - min_lb) * (ax1 - ax0)
+
+    all_cps: list[float] = []
+    for r in rows_64_r16:
+        b = int(r["batch_size"])
+        all_cps.append(float(r["circuits_per_sec"]))
+        all_cps.append(b / (float(r["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) / 1000.0))
+        all_cps.append(b / (float(r["tiers"]["pytorch_eager_tf32"]["batch_latency_ms"]) / 1000.0))
+    min_p = max(100.0, 10 ** math.floor(math.log10(min(all_cps))))
+    max_p = 10 ** math.ceil(math.log10(max(all_cps) * 1.4))
+    min_lp, max_lp = math.log10(min_p), math.log10(max_p)
+
+    def map_py(cps: float) -> float:
+        clamped = max(min(cps, max_p), min_p)
+        return ay1 - (math.log10(clamped) - min_lp) / (max_lp - min_lp) * (ay1 - ay0)
+
+    exp_lo = int(round(min_lp))
+    exp_hi = int(round(max_lp))
+    for exp_v in range(exp_lo, exp_hi + 1):
+        val = 10.0 ** exp_v
+        py = map_py(val)
+        out.append(f'  <line x1="{ax0:.1f}" y1="{py:.1f}" x2="{ax1:.1f}" y2="{py:.1f}" stroke="{GRID}" stroke-width="0.9"/>')
+        lbl = f"10^{exp_v}" if exp_v < 3 else _fmt_cps(val).replace("/s", "")
+        out.append(f'  <text x="{ax0 - 8:.1f}" y="{py + 3.5:.1f}" text-anchor="end" class="mono tick">{escape(lbl)}</text>')
+
+    for b in b_ticks:
+        px = map_bx(b)
+        is_sm = b == sm_count
+        stroke = SLATE_DARK if is_sm else GRID
+        dash = ' stroke-dasharray="4 3"' if is_sm else ""
+        out.append(f'  <line x1="{px:.1f}" y1="{ay0:.1f}" x2="{px:.1f}" y2="{ay1:.1f}" stroke="{stroke}" stroke-width="{"1.2" if is_sm else "0.8"}"{dash}/>')
+        out.append(f'  <text x="{px:.1f}" y="{ay1 + 16:.1f}" text-anchor="middle" class="mono tick">{b:,}</text>')
+
+    sm_px = map_bx(sm_count)
+    out.append(f'  <text x="{sm_px:.1f}" y="{ay0 - 6:.1f}" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="{SLATE_DARK}">All {sm_count} SMs</text>')
+    out.append(f'  <text x="{(ax0 + ax1) / 2:.1f}" y="{ay1 + 35:.1f}" text-anchor="middle" class="sans tick">Batch size B (distinct circuits per launch)</text>')
+    out.append(f'  <text x="56" y="{(ay0 + ay1) / 2:.1f}" transform="rotate(-90 56 {(ay0 + ay1) / 2:.1f})" text-anchor="middle" class="sans tick">Circuits / sec (log scale)</text>')
+
+    series_defs = (
+        ("pytorch_eager_tf32", SLATE_MID),
+        ("torch_compile_cudagraph_tf32", TEAL),
+        ("triton_persistent", VERMILION),
+    )
+    for tier_key, color in series_defs:
+        pts: list[tuple[float, float, float]] = []
+        for r in rows_64_r16:
+            b = int(r["batch_size"])
+            ms = float(r["tiers"][tier_key]["batch_latency_ms"])
+            cps = b / (ms / 1000.0)
+            pts.append((map_bx(b), map_py(cps), cps))
+        d_str = " ".join(f"{'M' if i == 0 else 'L'} {px:.1f} {py:.1f}" for i, (px, py, _) in enumerate(pts))
+        out.append(f'  <path d="{d_str}" fill="none" stroke="{color}" stroke-width="2.4" stroke-linejoin="round"/>')
+        for px, py, _ in pts:
+            out.append(f'  <circle cx="{px:.1f}" cy="{py:.1f}" r="3.2" fill="{SURFACE}" stroke="{color}" stroke-width="1.9"/>')
+        if tier_key == "triton_persistent":
+            last_row = rows_64_r16[-1]
+            last_sp = float(last_row["speedup_triton_vs_cudagraph_tf32"])
+            last_x, last_y, last_cps = pts[-1]
+            out.append(
+                f'  <text x="{last_x - 4:.1f}" y="{last_y + 16:.1f}" text-anchor="end" class="mono val-accent">'
+                f'B=4,096: {escape(_fmt_cps(last_cps))} ({last_sp:.2f}\u00d7)</text>'
+            )
+            peak_idx = max(range(len(pts)), key=lambda i: pts[i][2])
+            if peak_idx != len(pts) - 1:
+                pk_x, pk_y, pk_cps = pts[peak_idx]
+                pk_b = int(rows_64_r16[peak_idx]["batch_size"])
+                out.append(
+                    f'  <text x="{pk_x:.1f}" y="{pk_y - 10:.1f}" text-anchor="middle" class="mono val-accent">'
+                    f'peak {escape(_fmt_cps(pk_cps))} @ B={pk_b:,}</text>'
+                )
+            first_x, first_y, first_cps = pts[0]
+            out.append(
+                f'  <text x="{first_x + 8:.1f}" y="{first_y + 4:.1f}" text-anchor="start" class="mono val-accent">'
+                f'{escape(_fmt_cps(first_cps))}</text>'
+            )
+
+    # Panel B: Effective latency per circuit (us/circuit) for N=64 and N=128 at selected B
+    out.append('  <text x="638" y="138" class="sans panel-title">B. Amortized Latency (\u00b5s / circuit)</text>')
+    out.append('  <text x="638" y="154" class="sans panel-sub">Persistent Triton (1 launch) vs TF32 CUDA Graphs at R=16</text>')
+
+    target_bs = (1, 70, 1024, 4096)
+    map_64 = {int(r["batch_size"]): r for r in rows_64_r16}
+    map_128 = {int(r["batch_size"]): r for r in rows_128_r16}
+
+    bx0, bx1 = 688.0, 916.0
+    by0, by1 = 178.0, 456.0
+    all_us = []
+    for b in target_bs:
+        for src in (map_64[b], map_128[b]):
+            all_us.append(float(src["per_circuit_us"]))
+            all_us.append(float(src["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) * 1000.0 / b)
+    min_us = 0.2
+    max_us = max(all_us) * 2.2
+    log_min_u, log_max_u = math.log10(min_us), math.log10(max_us)
+
+    def map_ux(us: float) -> float:
+        clamped = max(min(us, max_us), min_us)
+        return bx0 + (math.log10(clamped) - log_min_u) / (log_max_u - log_min_u) * (bx1 - bx0)
+
+    for ut in (0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0, 200.0, 1000.0):
+        if ut > max_us:
+            continue
+        px = map_ux(ut)
+        out.append(f'  <line x1="{px:.1f}" y1="{by0:.1f}" x2="{px:.1f}" y2="{by1:.1f}" stroke="{GRID}" stroke-width="0.9"/>')
+        out.append(f'  <text x="{px:.1f}" y="{by1 + 16:.1f}" text-anchor="middle" class="mono tick">{ut:g}</text>')
+
+    out.append(f'  <text x="{(bx0 + bx1) / 2:.1f}" y="{by1 + 35:.1f}" text-anchor="middle" class="sans tick">\u00b5s / circuit (log scale \u2014 lower is better)</text>')
+
+    grp_h = (by1 - by0) / len(target_bs)
+    bh = 10.0
+    bgap = 3.0
+    for idx, b in enumerate(target_bs):
+        gy = by0 + idx * grp_h
+        cy = gy + grp_h / 2.0
+        if idx > 0:
+            out.append(f'  <line x1="638" y1="{gy:.1f}" x2="1002" y2="{gy:.1f}" stroke="{GRID}" stroke-width="0.8"/>')
+        out.append(f'  <text x="680" y="{cy + 4:.1f}" text-anchor="end" class="mono label">B={b:,}</text>')
+
+        bars = (
+            ("N=64", float(map_64[b]["per_circuit_us"]), VERMILION, float(map_64[b]["speedup_triton_vs_cudagraph_tf32"])),
+            ("N=128", float(map_128[b]["per_circuit_us"]), "#EA580C", float(map_128[b]["speedup_triton_vs_cudagraph_tf32"])),
+            ("Grp64", float(map_64[b]["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) * 1000.0 / b, TEAL, None),
+            ("Grp128", float(map_128[b]["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) * 1000.0 / b, "#475569", None),
+        )
+        start_y = cy - (len(bars) * bh + (len(bars) - 1) * bgap) / 2.0
+        for bi, (blbl, us_val, color, sp_val) in enumerate(bars):
+            y_bar = start_y + bi * (bh + bgap)
+            x_end = map_ux(us_val)
+            out.append(f'  <rect x="{bx0:.1f}" y="{y_bar:.1f}" width="{max(x_end - bx0, 2.0):.1f}" height="{bh:.1f}" rx="1.5" fill="{color}"/>')
+            txt = f"{blbl} {us_val:.2f}\u00b5s" if sp_val is None else f"{blbl} {us_val:.2f}\u00b5s ({sp_val:.1f}\u00d7)"
+            cls = "mono val" if sp_val is None else "mono val-accent"
+            if x_end > 878:
+                out.append(
+                    f'  <text x="{x_end - 5.0:.1f}" y="{y_bar + bh - 1.5:.1f}" text-anchor="end" '
+                    f'class="mono" font-size="9.0" font-weight="600" fill="#FFFFFF">{escape(txt)}</text>'
+                )
+            else:
+                out.append(
+                    f'  <text x="{x_end + 4.5:.1f}" y="{y_bar + bh - 1.5:.1f}" text-anchor="start" '
+                    f'class="{cls}">{escape(txt)}</text>'
+                )
+
+    out.append(
+        '  <text x="40" y="529" class="sans caption">'
+        'Source: artifacts/batch_benchmark_results.json  \u00b7  Every batch slot contains a distinct circuit topology '
+        'padded with unique-address CONST0 tokens.'
+        '</text>'
+    )
+    out.append(
+        '  <text x="40" y="545" class="sans caption">'
+        'Note: Verified 1 CUDA kernel launch for Triton across all B (including B=4,096) and 100% discrete bit-exactness vs strict FP32 run_torch.'
+        '</text>'
+    )
+    out.append("</svg>")
+    return out
+
+
 def generate_all(
     benchmark_path: Path = BENCHMARK_JSON,
     noise_path: Path = NOISE_JSON,
+    batch_path: Path = BATCH_JSON,
     charts_dir: Path = CHARTS_DIR,
-) -> tuple[Path, Path]:
+) -> tuple[Path, ...]:
     bench = json.loads(benchmark_path.read_text(encoding="utf-8"))
     noise = json.loads(noise_path.read_text(encoding="utf-8"))
 
@@ -684,7 +918,16 @@ def generate_all(
 
     print(f"Wrote {latency_path}")
     print(f"Wrote {collapse_path}")
-    return latency_path, collapse_path
+    written: list[Path] = [latency_path, collapse_path]
+
+    if batch_path.is_file():
+        batch_bench = json.loads(batch_path.read_text(encoding="utf-8"))
+        batch_svg_path = charts_dir / "batch_throughput.svg"
+        _validate_and_write_svg(batch_svg_path, build_batch_throughput_chart(batch_bench))
+        print(f"Wrote {batch_svg_path}")
+        written.append(batch_svg_path)
+
+    return tuple(written)
 
 
 def main() -> None:

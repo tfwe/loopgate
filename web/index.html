@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>loopgate — FP32 WebGPU Looped Transformer Circuit Lab</title>
+  <title>loopgate — Universal 33.4 KB Looped Transformer Computer (WebGPU)</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
       <div class="brand-mark" aria-hidden="true"></div>
       <div class="brand-text">
         <h1>loopgate</h1>
-        <p>8,352-weight analytic looped transformer running digital logic in pure FP32</p>
+        <p>One frozen 8,352-weight (33.4 KB) looped transformer executing arbitrary &le;128-gate digital logic</p>
       </div>
     </div>
 
@@ -50,12 +50,25 @@
         </div>
 
         <div class="segmented" id="circuit-selector" role="tablist" aria-label="Select circuit">
-          <button type="button" class="seg-btn active" data-circuit="adder_4bit" role="tab" aria-selected="true">4-bit Adder</button>
+          <button type="button" class="seg-btn active" data-circuit="rule110_24" role="tab" aria-selected="true">Rule 110</button>
+          <button type="button" class="seg-btn" data-circuit="fibonacci_8bit" role="tab" aria-selected="false">8-bit Fib</button>
+          <button type="button" class="seg-btn" data-circuit="custom" role="tab" aria-selected="false">Custom DSL</button>
+          <button type="button" class="seg-btn" data-circuit="adder_4bit" role="tab" aria-selected="false">4-bit Adder</button>
           <button type="button" class="seg-btn" data-circuit="alu_4bit" role="tab" aria-selected="false">4-bit ALU</button>
           <button type="button" class="seg-btn" data-circuit="shift_register_4bit" role="tab" aria-selected="false">Shift Reg</button>
         </div>
 
-        <div class="preset-row" id="preset-row" aria-label="Golden trace presets"></div>
+        <div class="custom-editor-box hidden" id="custom-editor-box">
+          <div class="chip-row" id="custom-preset-row" aria-label="Custom DSL presets"></div>
+          <textarea id="custom-dsl-input" class="custom-dsl-input mono" rows="6" spellcheck="false" aria-label="Boolean and sequential logic equations"></textarea>
+          <div class="custom-editor-actions">
+            <button type="button" class="btn btn-primary" id="btn-compile-dsl">Compile &amp; Run</button>
+            <button type="button" class="btn hidden" id="btn-custom-step">+1 Cycle</button>
+            <span class="compile-status mono ok" id="custom-compile-status">Ready</span>
+          </div>
+        </div>
+
+        <div class="preset-row" id="preset-row" aria-label="Circuit presets"></div>
 
         <div class="inputs-grid" id="input-controls"></div>
 
@@ -76,19 +89,19 @@
       <section class="panel" aria-labelledby="playback-heading">
         <div class="panel-header">
           <h2 id="playback-heading">Loop Scrubber</h2>
-          <span class="panel-meta mono" id="playback-phase">combinational</span>
+          <span class="panel-meta mono" id="playback-phase">sequential</span>
         </div>
 
         <div class="scrubber-row">
-          <input type="range" id="step-slider" min="0" max="9" step="1" value="0" aria-label="Loop iteration step">
-          <span class="mono scrubber-val" id="step-slider-val">0 / 9</span>
+          <input type="range" id="step-slider" min="0" max="28" step="1" value="28" aria-label="Loop iteration step">
+          <span class="mono scrubber-val" id="step-slider-val">28 / 28</span>
         </div>
 
         <div class="playback-buttons">
           <button type="button" class="btn" id="btn-step-reset" title="Reset to t=0">Reset</button>
-          <button type="button" class="btn" id="btn-step-prev" title="Previous loop step">Step -</button>
-          <button type="button" class="btn btn-primary" id="btn-play" title="Play or pause loop wave">Play</button>
-          <button type="button" class="btn" id="btn-step-next" title="Next loop step">Step +</button>
+          <button type="button" class="btn" id="btn-step-prev" title="Previous step">Step -</button>
+          <button type="button" class="btn btn-primary" id="btn-play" title="Play or pause animation">Play</button>
+          <button type="button" class="btn" id="btn-step-next" title="Next step">Step +</button>
         </div>
 
         <div class="mini-stats">
@@ -118,9 +131,9 @@
 
         <div class="chip-row" aria-label="Noise presets">
           <button type="button" class="chip active" data-sigma="0">0.000</button>
-          <button type="button" class="chip" data-sigma="0.015">0.015</button>
-          <button type="button" class="chip" data-sigma="0.03">0.030</button>
-          <button type="button" class="chip" data-sigma="0.05">0.050</button>
+          <button type="button" class="chip" data-sigma="0.004">0.004</button>
+          <button type="button" class="chip" data-sigma="0.008">0.008</button>
+          <button type="button" class="chip" data-sigma="0.02">0.020</button>
         </div>
 
         <label class="toggle-row" for="fp16-toggle">
@@ -156,11 +169,15 @@
     <section class="canvas-stage" aria-label="Interactive circuit activation graph">
       <div class="stage-header">
         <div class="stage-title">
-          <h2 id="stage-circuit-name">4-bit Ripple-Carry Adder</h2>
-          <p id="stage-subtitle">Hover or click any gate node to inspect its 7-bit bipolar address and live attention routing arcs.</p>
+          <h2 id="stage-circuit-name">Rule 110 (24-cell Turing-Complete CA)</h2>
+          <p id="stage-subtitle">Same frozen 33.4 KB weights. Click row 0 cells to flip initial seeds, scrub generations, or drag &sigma; to melt the fractal.</p>
         </div>
 
         <div class="stage-actions">
+          <div class="backend-switch" id="view-mode-switch" aria-label="Rule 110 view mode">
+            <button type="button" class="mini-seg active" data-view="fractal">Fractal</button>
+            <button type="button" class="mini-seg" data-view="graph">Gate Graph</button>
+          </div>
           <div class="backend-switch hidden" id="backend-switch" aria-label="Compute backend switch">
             <button type="button" class="mini-seg active" data-backend="webgpu">WebGPU</button>
             <button type="button" class="mini-seg" data-backend="js">JS Ref</button>
@@ -179,8 +196,10 @@
         <span class="legend-item"><i class="ring-swatch ring-err"></i>oracle mismatch</span>
       </div>
 
+      <div class="fib-tape hidden" id="fib-tape" aria-label="Fibonacci sequence computed by transformer"></div>
+
       <div class="canvas-shell" id="circuit-canvas">
-        <svg id="circuit-svg" viewBox="0 0 1160 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Gate-level circuit diagram">
+        <svg id="circuit-svg" viewBox="0 0 1160 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Interactive circuit diagram">
           <defs>
             <marker id="arrow-h1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#C2410C"></path>
@@ -199,7 +218,7 @@
 
       <footer class="inspector" id="node-inspector" aria-live="polite">
         <div class="inspector-empty" id="inspector-empty">
-          Hover or click a gate node to inspect live channel values, <code>&tau;(z)</code> margin, and Head 1 / Head 2 softmax routing.
+          Hover or click a gate node or Rule 110 cell to inspect live channel values, <code>&tau;(z)</code> margin, and Head 1 / Head 2 softmax routing.
         </div>
         <div class="inspector-grid hidden" id="inspector-detail">
           <div class="insp-cell insp-id">
