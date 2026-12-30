@@ -32,7 +32,12 @@ import torch
 import torch.nn.functional as F
 
 from src.circuit_encode import (
+    FANIN_A_ID_SLICE,
+    FANIN_B_ID_SLICE,
+    SELF_ID_SLICE,
     CH_VAL,
+    MAX_NODES,
+    encode_node_id,
     D_ATTN,
     D_FF,
     D_MODEL,
@@ -170,9 +175,25 @@ def _build_train_dataset(
         target_vals[i, : c.num_nodes] = np.asarray(ref_nodes, dtype=np.float32)
         valid_mask[i, : c.num_nodes] = 1.0
 
-    x_train = pack_heterogeneous_batch(list(zip(circuits, inputs)), pad_to=pad_to, dtype=torch.float32, as_torch=True, device=device)
+    x_train_np = pack_heterogeneous_batch(list(zip(circuits, inputs)), pad_to=pad_to, dtype=np.float32, as_torch=False)
+    # Randomize 7-bit bipolar node IDs across [0, MAX_NODES) per DAG so all 7 address
+    # bits receive balanced {-1, +1} supervision (avoiding frozen high bits on N <= 32).
+    addr_table = np.stack([encode_node_id(nid, dtype=np.float32) for nid in range(MAX_NODES)], axis=0)
+    for i, c in enumerate(circuits):
+        perm = rng.sample(range(MAX_NODES), pad_to)
+        for k, node in enumerate(c.nodes):
+            fa = node.fanin_a if node.fanin_a is not None else k
+            fb = node.fanin_b if node.fanin_b is not None else k
+            x_train_np[i, k, SELF_ID_SLICE] = addr_table[perm[k]]
+            x_train_np[i, k, FANIN_A_ID_SLICE] = addr_table[perm[fa]]
+            x_train_np[i, k, FANIN_B_ID_SLICE] = addr_table[perm[fb]]
+        for k in range(c.num_nodes, pad_to):
+            x_train_np[i, k, SELF_ID_SLICE] = addr_table[perm[k]]
+            x_train_np[i, k, FANIN_A_ID_SLICE] = addr_table[perm[k]]
+            x_train_np[i, k, FANIN_B_ID_SLICE] = addr_table[perm[k]]
+    x_train = torch.from_numpy(x_train_np).to(device)
     return (
-        x_train.to(device),
+        x_train,
         torch.from_numpy(target_vals).to(device),
         torch.from_numpy(valid_mask).to(device),
     )

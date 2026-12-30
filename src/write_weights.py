@@ -117,13 +117,13 @@ def build_weights() -> LoopedTransformerWeights[np.ndarray]:
     w_v = np.zeros((D_ATTN, D_MODEL), dtype=np.float32)
     w_o = np.zeros((D_MODEL, D_ATTN), dtype=np.float32)
 
-    # Head 1 (indices 0..7): query fanin_a_id against self_id, copy val -> scratch_a.
+    # Head 0 (indices 0..7): query fanin_a_id against self_id, copy val -> scratch_a.
     w_q[0:ADDR_BITS, FANIN_A_ID_SLICE] = np.eye(ADDR_BITS, dtype=np.float32)
     w_k[0:ADDR_BITS, SELF_ID_SLICE] = np.eye(ADDR_BITS, dtype=np.float32)
     w_v[0, CH_VAL] = np.float32(1.0)
     w_o[CH_SCRATCH_A, 0] = np.float32(1.0)
 
-    # Head 2 (indices 8..15): query fanin_b_id against self_id, copy val -> scratch_b.
+    # Head 1 (indices 8..15): query fanin_b_id against self_id, copy val -> scratch_b.
     h2 = D_HEAD
     w_q[h2 : h2 + ADDR_BITS, FANIN_B_ID_SLICE] = np.eye(ADDR_BITS, dtype=np.float32)
     w_k[h2 : h2 + ADDR_BITS, SELF_ID_SLICE] = np.eye(ADDR_BITS, dtype=np.float32)

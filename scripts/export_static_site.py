@@ -69,10 +69,10 @@ def export_static_site(
     index_path = target / "index.html"
     html = index_path.read_text(encoding="utf-8")
 
-    title = "loopgate — Universal 33.4 KB Looped Transformer Computer (WebGPU)"
+    title = "loopgate — Externally Clocked 33.4 KB Looped-Transformer Computer (WebGPU)"
     description = (
-        "One frozen 8,352-parameter looped transformer running Turing-complete Rule 110, "
-        "8-bit Fibonacci, 4-bit ALU, and live user-compiled digital logic in your browser."
+        "One frozen 8,352-parameter looped transformer (146 nonzero looped-block weights) executing "
+        "Rule 110 on a 24-cell periodic ring, 8-bit Fibonacci, 4-bit ALU, and live user-compiled logic in your browser."
     )
     meta_lines = [
         '  <meta name="loopgate-artifacts-base" content="./artifacts">',
