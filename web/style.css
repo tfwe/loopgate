@@ -1156,3 +1156,133 @@ input[type="range"] {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+
+/* Weight-Space ISA & Surgical Ablation Lab */
+.isa-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ablation-note {
+  margin: 8px 0 10px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.ablation-note.ablated {
+  background: var(--err-soft);
+  border-color: #fca5a5;
+  color: var(--err);
+  font-weight: 500;
+}
+
+.isa-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.isa-group-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-subtle);
+  margin: 6px 0 2px;
+}
+
+.isa-group-label:first-child {
+  margin-top: 0;
+}
+
+.isa-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.isa-row:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-alt);
+}
+
+.isa-row.muted {
+  background: var(--err-soft);
+  border-color: #fca5a5;
+  color: var(--err);
+}
+
+.isa-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.isa-name {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.isa-row.muted .isa-name {
+  text-decoration: line-through;
+}
+
+.isa-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+}
+
+.isa-loc {
+  color: var(--ink-subtle);
+}
+
+.isa-row.muted .isa-loc {
+  color: var(--err);
+}
+
+.isa-nnz {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.isa-row.muted .isa-nnz {
+  background: #fecaca;
+  color: var(--err);
+}
+
+.isa-eq {
+  font-size: 10px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.isa-row.muted .isa-eq {
+  color: #991b1b;
+}

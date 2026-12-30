@@ -12,7 +12,7 @@
       <div class="brand-mark" aria-hidden="true"></div>
       <div class="brand-text">
         <h1>loopgate</h1>
-        <p>One frozen 8,352-weight (33.4 KB) looped transformer executing arbitrary &le;128-gate digital logic</p>
+        <p>Weight-space programming: 146 nonzero looped-block weights (8,352 / 33.4 KB) executing arbitrary &le;128-gate logic</p>
       </div>
     </div>
 
@@ -163,6 +163,30 @@
         <div class="mismatch-banner ok" id="mismatch-banner" role="status">
           Exact match against digital logic oracle (0 / 0 mismatched gates)
         </div>
+      </section>
+
+      <!-- Weight-Space ISA & Surgical Ablation Lab -->
+      <section class="panel" aria-labelledby="isa-heading">
+        <div class="panel-header">
+          <h2 id="isa-heading">Weight-Space ISA</h2>
+          <div class="isa-header-meta">
+            <span class="mono badge badge-ok" id="isa-active-count">146 / 146</span>
+            <button type="button" class="link-btn mono" id="btn-isa-restore" title="Restore all 146 looped-block weights">restore</button>
+          </div>
+        </div>
+
+        <div class="chip-row" id="ablation-presets" aria-label="Surgical ablation presets">
+          <button type="button" class="chip active" data-ablate="">Clean</button>
+          <button type="button" class="chip" data-ablate="gate_XOR_and">XOR &rarr; OR</button>
+          <button type="button" class="chip" data-ablate="wipe_scratch_a">Scratch Explode</button>
+          <button type="button" class="chip" data-ablate="gate_DFF_hold">DFF Amnesia</button>
+        </div>
+
+        <p class="ablation-note" id="ablation-note">
+          All 146 looped-block weights active (226 incl. I/O). Click any primitive below to surgically mute it live.
+        </p>
+
+        <div class="isa-list" id="isa-list" role="list" aria-label="Weight-space ISA primitives"></div>
       </section>
     </aside>
 

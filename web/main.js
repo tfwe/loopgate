@@ -10,6 +10,9 @@ import {
   D_MODEL,
   N_HEADS,
   LoopgateEngine,
+  WEIGHT_SPACE_ISA,
+  WEIGHT_SPACE_TOTAL_NNZ,
+  buildAblatedWeights,
   decodeNodes,
   encodeCircuit,
   extractNodeVals,
@@ -77,6 +80,8 @@ const state = {
   noiseSigma: 0.0,
   noiseSeed: 1337,
   fp16Sim: false,
+  mutedPrimitives: new Set(),
+  ablatedNnz: 0,
   forceJS: false,
   currentStep: 0,
   playing: false,
@@ -130,6 +135,7 @@ function cacheDom() {
     'btn-step-prev', 'btn-play', 'btn-step-next', 'step-delta', 'step-scratch',
     'noise-reseed', 'noise-seed-val', 'noise-sigma', 'noise-sigma-val',
     'fp16-toggle', 'margin-value', 'margin-bar-fill', 'margin-meter', 'mismatch-banner',
+    'isa-active-count', 'btn-isa-restore', 'ablation-presets', 'ablation-note', 'isa-list',
     'stage-circuit-name', 'stage-subtitle', 'view-mode-switch', 'backend-switch',
     'fallback-note', 'fib-tape',
     'circuit-svg', 'layer-clock', 'layer-wires', 'layer-attn', 'layer-nodes',
@@ -1678,6 +1684,146 @@ function renderInspector(circuit, hCur, valsCur, oracleCur, decodedCur, stepOver
 // Event wiring & boot
 // ---------------------------------------------------------------------------
 
+
+const ISA_GROUP_META = [
+  { key: 'attn', label: '1. Dual-Port Pointer Bus (Attention · 32 nnz)' },
+  { key: 'erase', label: '2. Residual-Stream Erase (FFN n 0..5 · 12 nnz)' },
+  { key: 'alu', label: '3. Parallel ALU & Clocked DFF (FFN n 6..27 · 102 nnz)' },
+];
+
+function buildIsaPanelUI() {
+  const container = dom['isa-list'];
+  if (!container) return;
+  container.innerHTML = '';
+
+  for (const grp of ISA_GROUP_META) {
+    const heading = document.createElement('div');
+    heading.className = 'isa-group-label';
+    heading.textContent = grp.label;
+    container.appendChild(heading);
+
+    const items = WEIGHT_SPACE_ISA.filter((p) => p.group === grp.key);
+    for (const prim of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'isa-row';
+      btn.dataset.primId = prim.id;
+      btn.setAttribute('role', 'listitem');
+      btn.setAttribute('aria-pressed', 'false');
+      btn.title = prim.failureHint;
+
+      const top = document.createElement('div');
+      top.className = 'isa-row-top';
+
+      const name = document.createElement('span');
+      name.className = 'isa-name mono';
+      name.textContent = prim.label;
+
+      const pills = document.createElement('span');
+      pills.className = 'isa-pills mono';
+
+      const loc = document.createElement('span');
+      loc.className = 'isa-loc';
+      loc.textContent = prim.location;
+
+      const nnz = document.createElement('span');
+      nnz.className = 'isa-nnz';
+      nnz.textContent = `${prim.nnz}w`;
+
+      pills.append(loc, nnz);
+      top.append(name, pills);
+
+      const eq = document.createElement('div');
+      eq.className = 'isa-eq mono';
+      eq.textContent = prim.equation;
+
+      btn.append(top, eq);
+      btn.addEventListener('click', () => {
+        if (state.mutedPrimitives.has(prim.id)) {
+          state.mutedPrimitives.delete(prim.id);
+        } else {
+          state.mutedPrimitives.add(prim.id);
+        }
+        applyAblations();
+      });
+
+      container.appendChild(btn);
+    }
+  }
+  syncIsaPanelUI();
+}
+
+function syncIsaPanelUI() {
+  const mutedCount = state.mutedPrimitives.size;
+  const activeNnz = WEIGHT_SPACE_TOTAL_NNZ - state.ablatedNnz;
+
+  if (dom['isa-active-count']) {
+    dom['isa-active-count'].textContent = `${activeNnz} / ${WEIGHT_SPACE_TOTAL_NNZ}`;
+    dom['isa-active-count'].className =
+      mutedCount > 0 ? 'mono badge badge-err' : 'mono badge badge-ok';
+  }
+
+  if (dom['tel-params']) {
+    dom['tel-params'].textContent =
+      mutedCount > 0 ? `${activeNnz} / 146 ISA` : '8,352 / 33 KB';
+  }
+
+  if (dom['ablation-note']) {
+    if (mutedCount === 0) {
+      dom['ablation-note'].className = 'ablation-note';
+      dom['ablation-note'].textContent =
+        'All 146 looped-block weights active (226 incl. I/O). Click any primitive below to surgically mute it live.';
+    } else if (mutedCount === 1) {
+      const onlyId = Array.from(state.mutedPrimitives)[0];
+      const prim = WEIGHT_SPACE_ISA.find((p) => p.id === onlyId);
+      dom['ablation-note'].className = 'ablation-note ablated';
+      dom['ablation-note'].textContent = prim
+        ? `${prim.label} muted (-${prim.nnz}w): ${prim.failureHint}`
+        : `1 primitive muted (-${state.ablatedNnz}w).`;
+    } else {
+      dom['ablation-note'].className = 'ablation-note ablated';
+      dom['ablation-note'].textContent =
+        `${mutedCount} primitives muted (-${state.ablatedNnz} nonzero weights zeroed live): ` +
+        Array.from(state.mutedPrimitives).join(', ');
+    }
+  }
+
+  const mutedKey = Array.from(state.mutedPrimitives).sort().join(',');
+  if (dom['ablation-presets']) {
+    dom['ablation-presets'].querySelectorAll('.chip[data-ablate]').forEach((chip) => {
+      const target = (chip.dataset.ablate || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .sort()
+        .join(',');
+      chip.classList.toggle('active', target === mutedKey);
+    });
+  }
+
+  if (dom['isa-list']) {
+    dom['isa-list'].querySelectorAll('.isa-row[data-prim-id]').forEach((row) => {
+      const isMuted = state.mutedPrimitives.has(row.dataset.primId);
+      row.classList.toggle('muted', isMuted);
+      row.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+    });
+  }
+}
+
+function applyAblations() {
+  if (!state.artifacts || !state.engine) return;
+  if (state.mutedPrimitives.size === 0) {
+    state.ablatedNnz = 0;
+    state.engine.setWeights(state.artifacts.weights);
+  } else {
+    const ablated = buildAblatedWeights(state.artifacts.weights, state.mutedPrimitives);
+    state.ablatedNnz = ablated.ablatedNnz;
+    state.engine.setWeights(ablated);
+  }
+  syncIsaPanelUI();
+  runSimulation();
+}
+
 function bindEvents() {
   dom['circuit-selector'].querySelectorAll('.seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1803,6 +1949,28 @@ function bindEvents() {
     runSimulation();
   });
 
+  if (dom['btn-isa-restore']) {
+    dom['btn-isa-restore'].addEventListener('click', () => {
+      if (state.mutedPrimitives.size === 0) return;
+      state.mutedPrimitives.clear();
+      applyAblations();
+    });
+  }
+
+  if (dom['ablation-presets']) {
+    dom['ablation-presets'].querySelectorAll('.chip[data-ablate]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const ids = (chip.dataset.ablate || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        state.mutedPrimitives = new Set(ids);
+        applyAblations();
+      });
+    });
+  }
+
+
   dom['backend-switch'].querySelectorAll('.mini-seg').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.forceJS = btn.dataset.backend === 'js';
@@ -1837,6 +2005,7 @@ function resolveArtifactOpts() {
 
 async function init() {
   cacheDom();
+  buildIsaPanelUI();
   bindEvents();
 
   try {

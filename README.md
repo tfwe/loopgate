@@ -1,8 +1,8 @@
 # loopgate
 
-**One frozen 8,352-parameter (33.4 KB) looped transformer acting as a universal clocked digital computer — running Turing-complete Rule 110, an 8-bit Fibonacci machine, a 4-bit ALU, and user-compiled logic on the exact same unmodified weights, executing up to 4,096 distinct circuits simultaneously in one Triton launch (1.30M circuits/s peak on RTX 5070 Ti `sm_120`), 100% exact in PyTorch native FP16/BF16.**
+**Weight-Space Programming: a universal clocked digital computer programmed directly into 146 nonzero transformer weights** (`8,352` total params / `33.4` KB FP32, `97.29%` sparse) — running Turing-complete Rule 110, an 8-bit Fibonacci machine, a 4-bit ALU, and user-compiled logic on the exact same frozen weights, executing up to `4,096` distinct circuits simultaneously in one Triton launch (`1.30M` circuits/s peak on RTX 5070 Ti `sm_120`), `100%` exact in PyTorch native FP16/BF16.
 
-**[Try the live browser demo → `carloflores.com/loopgate`](https://carloflores.com/loopgate/)** *(zero backend, pure-FP32 WebGPU + JS fallback — click Rule 110 seed cells, run 8-bit Fibonacci, compile your own boolean/DFF equations, or drag `σ` until the fractal melts)*
+**[Try the live browser demo & Weight-Space Ablation Lab → `carloflores.com/loopgate`](https://carloflores.com/loopgate/)** *(zero backend, pure-FP32 WebGPU + JS fallback — click Rule 110 seed cells, run 8-bit Fibonacci, compile your own boolean/DFF equations, or surgically mute individual weight primitives live to watch `XOR` degrade to `OR` or flip-flops lose state)*
 
 No `float64` precision crutch. No `1e13` attention logit hacks. No circuit logic inside the runner. Unlike per-program compilers that emit different weights for each circuit, **one fixed 2-head, 40-wide, 32-FFN transformer block** without LayerNorm or RMSNorm interprets arbitrary combinational and clocked netlists (`≤ 128` gates) encoded solely as input tokens — identically across NumPy, PyTorch, Triton, pure-FP32 WGSL WebGPU, and pure-JS fallback.
 
@@ -24,7 +24,7 @@ No `float64` precision crutch. No `1e13` attention logit hacks. No circuit logic
 This is a **systems and numerical-engineering showcase**, not a claim about how gradient-trained LLMs learn logic and not a replacement for Verilator or conventional RTL simulators. All weights are **analytically constructed** (hand-designed, zero training).
 
 - **Relation to prior work:** [Giannou et al. (2023), *Looped Transformers as Programmable Computers*](https://arxiv.org/abs/2301.13196) established that looped transformers with fixed weights can emulate universal computers; [Tracr (Lindner et al., 2023)](https://arxiv.org/abs/2301.05062) compiles RASP programs into *per-program* transformer weights. `loopgate` builds on that lineage with **one fixed universal 33.4 KB netlist interpreter** where programs live in the tokens — making **heterogeneous multi-circuit batching** (`4,096` different circuits in one forward pass) trivial.
-- **Concrete engineering contributions:** (1) Single-launch persistent Triton kernel on consumer Blackwell (`sm_120`) hitting `1.30M` distinct circuits/sec and `10–11×` speedups over TF32-matched CUDA Graphs, (2) bounded 7-bit bipolar addressing + `τ(z)` deadband snapping keeping native PyTorch FP16/BF16 **100% exact** without `float64`/`1e13`-logit hacks, and (3) a live zero-backend WebGPU fractal & custom-logic compiler lab.
+- **Concrete engineering contributions:** (1) An explicit, inspectable **146-weight ISA** ([`src/write_weights.py`](src/write_weights.py)) that programs a universal clocked computer into standard attention + ReLU with zero black-box mystery, (2) bounded 7-bit bipolar addressing + `τ(z)` deadband snapping keeping native PyTorch FP16/BF16 **100% exact** without `float64`/`1e13`-logit hacks, (3) a single-launch persistent Triton kernel on consumer Blackwell (`sm_120`) hitting `1.30M` distinct circuits/sec (`10–11×` vs TF32 CUDA Graphs), and (4) a live zero-backend WebGPU fractal, custom-logic compiler, and **surgical weight-ablation lab**.
 - **Speedup scope:** GPU latency and throughput comparisons measure **execution tiers of the same looped transformer**, not against conventional logic simulators.
 
 ---
@@ -37,7 +37,62 @@ This is a **systems and numerical-engineering showcase**, not a claim about how 
 
 ---
 
-## 1. Execution-Tier Latency Ladder (`B=1`, RTX 5070 Ti `sm_120`)
+## 1. How the 146 Nonzero Weights Work (Weight-Space ISA)
+
+Every parameter in the recurrent transformer block in [`src/write_weights.py`](src/write_weights.py#L110-L212) is hand-authored — **146 nonzero floats** inside the loop (`226` total including the `40 + 40` identity entries in `w_embed` and `w_out`). Zero black-box mystery: the entire universal computer decomposes into **three weight-space primitives** operating on a 40-channel residual stream (`self_id[0..6]`, `fanin_a[7..13]`, `fanin_b[14..20]`, `gate_type[21..30]`, `val[31]`, `scratch_a[32]`, `scratch_b[33]`, `clk[34]`).
+
+```mermaid
+flowchart LR
+    H["40-ch Token State<br/>(id, fanin_a/b, type, val, clk)"]
+    subgraph ATTN["1. Dual-Port Pointer Bus (32 weights, all 1.0)"]
+        H0["Head 0: fanin_a -> self_id<br/>copies val -> scratch_a (ch 32)"]
+        H1["Head 1: fanin_b -> self_id<br/>copies val -> scratch_b (ch 33)"]
+    end
+    subgraph ERASE["2. Residual-Stream Erase (12 weights, FFN 0..5)"]
+        W["-ReLU(x) + ReLU(-x) = -x<br/>zeros scratch_a, scratch_b, old val"]
+    end
+    subgraph ALU["3. Parallel ALU + DFF (102 weights, FFN 6..27)"]
+        T["11 tau(z) = ReLU(z) - ReLU(z-1) pairs<br/>evaluate every gate & snap val in {0, 1}"]
+    end
+    H --> H0 & H1
+    H0 & H1 --> W --> T -->|"next loop step (R ticks)"| H
+```
+
+### Complete Weight-Space ISA (All 146 Nonzero Block Weights)
+
+Let `τ(z) = ReLU(z) - ReLU(z - 1)` denote the two-neuron saturated step ramp (`0` for `z ≤ 0`, `1` for `z ≥ 1`). Every gate input is weighted by `±4.0` with half-integer biases (`-13.5, -9.5, -5.5, -1.5`) so valid Boolean states sit at least **`±1.5` deep** inside the flat deadband.
+
+| Stage | Primitive | Location | Nonzero | Exact Weight-Space Equation | Writes | Mechanistic Role |
+| :--- | :--- | :--- | ---: | :--- | :--- | :--- |
+| **Pointer Bus** (`32`) | `head0_fanin_a` | Head 0 (`0..7`) | 16 | `Q=fanin_a[7..13]`, `K=self_id[0..6]`, `V=val[31]`, `O→ch 32` | `scratch_a` | Dereferences `fanin_a` (`+70` exact vs `≤ +50` mismatch) |
+| **Pointer Bus** | `head1_fanin_b` | Head 1 (`8..15`) | 16 | `Q=fanin_b[14..20]`, `K=self_id[0..6]`, `V=val[31]`, `O→ch 33` | `scratch_b` | Dereferences `fanin_b` in parallel on the same step |
+| **Erase** (`12`) | `wipe_scratch_a` | FFN `n 0..1` | 4 | `-ReLU(s_a) + ReLU(-s_a) = -s_a` | `scratch_a` | Overwrites residual register back to `0` |
+| **Erase** | `wipe_scratch_b` | FFN `n 2..3` | 4 | `-ReLU(s_b) + ReLU(-s_b) = -s_b` | `scratch_b` | Overwrites residual register back to `0` |
+| **Erase** | `clear_val` | FFN `n 4..5` | 4 | `-ReLU(val) + ReLU(-val) = -val` | `val` | Clears stale `val` (`CONST0` needs **0** gate weights) |
+| **ALU / DFF** (`102`) | `gate_INPUT` | FFN `n 6..7` | 8 | `+τ(4·val + 8·is_INPUT - 9.5)` | `val` | Re-snaps and holds external input pins |
+| **ALU / DFF** | `gate_CONST1` | FFN `n 8..9` | 6 | `+τ(4·is_CONST1 - 1.5)` | `val` | Drives constant `1` |
+| **ALU / DFF** | `gate_NOT` | FFN `n 10..11` | 8 | `+τ(-4·s_a + 8·is_NOT - 5.5)` | `val` | Logical inverter `¬a` |
+| **ALU / DFF** | `gate_AND` | FFN `n 12..13` | 10 | `+τ(4·s_a + 4·s_b + 8·is_AND - 13.5)` | `val` | Fires only when `a=1, b=1` (`z = +2.5`) |
+| **ALU / DFF** | `gate_OR` | FFN `n 14..15` | 10 | `+τ(4·s_a + 4·s_b + 12·is_OR - 13.5)` | `val` | Fires when `a + b ≥ 1` (`z ≥ +2.5`) |
+| **ALU / DFF** | `gate_NAND` | FFN `n 16..17` | 10 | `+τ(-4·s_a - 4·s_b + 12·is_NAND - 5.5)` | `val` | Fires unless `a=1, b=1` |
+| **ALU / DFF** | `gate_NOR` | FFN `n 18..19` | 10 | `+τ(-4·s_a - 4·s_b + 8·is_NOR - 5.5)` | `val` | Fires only when `a=0, b=0` |
+| **ALU / DFF** | `gate_XOR_or` | FFN `n 20..21` | 10 | `+τ(4·s_a + 4·s_b + 12·is_XOR - 13.5)` | `val` | Positive `+OR(a, b)` half of `XOR = OR - AND` |
+| **ALU / DFF** | `gate_XOR_and` | FFN `n 22..23` | 10 | `-τ(4·s_a + 4·s_b + 8·is_XOR - 13.5)` | `val` | Negative `-AND(a, b)` cancellation half of `XOR` |
+| **ALU / DFF** | `gate_DFF_hold` | FFN `n 24..25` | 10 | `+τ(4·val - 4·clk + 8·is_DFF - 9.5)` | `val` | Holds flip-flop state whenever `clk = 0` |
+| **ALU / DFF** | `gate_DFF_capture` | FFN `n 26..27` | 10 | `+τ(4·s_a + 4·clk + 8·is_DFF - 13.5)` | `val` | Latches `fanin_a` on rising `clk = 1` pulse |
+| **Tile Pad** | `pad` | FFN `n 28..31` | 0 | `0` | — | Zero padding to align `d_ff = 32` for GPU tiles |
+| **Block Total** | **16 active primitives** | **2 heads + 28 neurons** | **146** | **All weights in `{-4, -1, 1, 4, 8, 12}` + half-int biases** | — | **+ `80` identity I/O weights (`w_embed`/`w_out`) = `226` total** |
+
+### Live Surgical Ablation (Try It in the Browser)
+
+Open the **Weight-Space ISA & Ablation** panel in the [live visualizer](https://carloflores.com/loopgate/) to mute any of these 16 primitives on the fly (running on both WebGPU and pure-JS) and observe its exact mechanistic failure mode:
+- **Mute `gate_XOR_and` (`n 22..23`):** Every `XOR` gate immediately degrades into an `OR` gate (`1 ⊕ 1 = 1`), warping the Rule 110 fractal and corrupting Fibonacci/Adder sum bits.
+- **Mute `wipe_scratch_a` (`n 0..1`):** Residual `scratch_a` accumulates across loop ticks instead of resetting to `0` (`Max |scratch|` climbs past `1.0` and saturates downstream gates).
+- **Mute `gate_DFF_hold` (`n 24..25`):** Clocked flip-flops lose their latched bit whenever `clk = 0`, collapsing the 8-bit Fibonacci machine and Rule 110 state to `0`.
+
+---
+
+## 2. Execution-Tier Latency Ladder (`B=1`, RTX 5070 Ti `sm_120`)
 
 ![Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4x (11.4x vs TF32)](artifacts/charts/latency_ladder.svg)
 
@@ -64,7 +119,7 @@ Why the persistent kernel wins: at `d_model=40`, `d_ff=32`, and `N ≤ 128`, eve
 
 ---
 
-## 2. Heterogeneous Multi-Circuit Batching Across All 70 SMs (`B = 1 → 4,096`)
+## 3. Heterogeneous Multi-Circuit Batching Across All 70 SMs (`B = 1 → 4,096`)
 
 ![Up to 1.30M Distinct Circuits/s in 1 Launch on RTX 5070 Ti](artifacts/charts/batch_throughput.svg)
 
@@ -90,7 +145,7 @@ Scaling from `B = 1` to `B = 70` distinct circuits at `N=64, R=16` adds just **`
 
 ---
 
-## 3. Precision & Weight-Noise Collapse Analysis
+## 4. Precision & Weight-Noise Collapse Analysis
 
 ![Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives up to σ ≤ 0.005 Multiplicative Noise](artifacts/charts/noise_collapse.svg)
 
@@ -132,7 +187,7 @@ Suites evaluated at each circuit's combinational depth:
 
 ---
 
-## 4. Architecture & Parameter Budget (`8,352` Params)
+## 5. Architecture & Parameter Budget (`8,352` Params)
 
 The runner in [`src/runner.py`](src/runner.py) implements the strictly task-agnostic recurrence (untouched since v1):
 
@@ -161,7 +216,7 @@ AST tests in [`tests/test_runner_generic.py`](tests/test_runner_generic.py) enfo
 
 ---
 
-## 5. Honest Limitations & Blackwell (`sm_120`) Kernel Profile
+## 6. Honest Limitations & Blackwell (`sm_120`) Kernel Profile
 
 - **`B=1` latency vs `B=4,096` throughput:** At `B=1`, `grid=(1,)` occupies 1 of 70 SMs to minimize single-circuit latency via on-chip residency; batching `B ≥ 70` distinct circuits saturates all 70 SMs (`1.30M circuits/s` at `N=64, R=16, B=1,024`).
 - **255-register ceiling & minor spills at `N > 32`:** At `BLOCK_N=64` (`2` spills) and `BLOCK_N=128` (`10` spills), the kernel hits the hardware 255-register cap while staying well under the 99 KB `sm_120` SMEM limit and using zero datacenter-only PTX (`tcgen05`, `wgmma`, `tmem`).
@@ -180,7 +235,7 @@ AST tests in [`tests/test_runner_generic.py`](tests/test_runner_generic.py) enfo
 
 ---
 
-## 6. One-Command Reproduction & Live Visualizer
+## 7. One-Command Reproduction & Live Visualizer
 
 ```bash
 # Optional: regenerate golden_trace.json (weights.bin stays byte-for-byte identical)
