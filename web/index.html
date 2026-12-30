@@ -40,6 +40,21 @@
     </div>
   </header>
 
+  <section class="tour-bar" id="tour-bar" aria-label="60-second guided tour">
+    <div class="tour-left">
+      <span class="tour-kicker">60s Tour</span>
+      <div class="tour-steps" role="group" aria-label="Guided tour steps">
+        <button type="button" class="tour-step active" data-tour-step="1">1. Rule 110 (146w)</button>
+        <button type="button" class="tour-step" data-tour-step="2">2. Mute XOR_and (-10w)</button>
+        <button type="button" class="tour-step" data-tour-step="3">3. Compile Custom Logic</button>
+      </div>
+    </div>
+    <div class="tour-actions">
+      <button type="button" class="btn btn-share" id="btn-share-link" title="Copy deep link to current circuit, ablations, and noise">Copy Share Link</button>
+      <button type="button" class="tour-dismiss" id="btn-tour-dismiss" aria-label="Dismiss guided tour" title="Dismiss tour">&times;</button>
+    </div>
+  </section>
+
   <main class="workspace">
     <aside class="control-rail">
       <!-- Circuit & Inputs -->

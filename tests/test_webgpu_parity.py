@@ -771,5 +771,5 @@ console.log(JSON.stringify({{
 
     # Verify HTML & JS include Weight-Space ISA UI hooks
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    for hook in ("isa-list", "ablation-presets", "btn-isa-restore", "isa-active-count"):
+    for hook in ("isa-list", "ablation-presets", "btn-isa-restore", "isa-active-count", "tour-bar", "btn-share-link", "btn-tour-dismiss"):
         assert hook in html, f"Missing Weight-Space ISA UI hook: {hook}"

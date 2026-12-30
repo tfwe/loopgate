@@ -61,11 +61,21 @@ const COMPACT_CAPTURE_CSS = `
   .tel-value { font-size: 11px !important; }
   .badge { padding: 0 6px !important; font-size: 10px !important; }
 
+  .tour-bar {
+    padding: 4px 16px !important;
+    gap: 8px !important;
+  }
+  .tour-kicker { font-size: 9px !important; padding: 1px 6px !important; }
+  .tour-step { font-size: 10px !important; padding: 2px 7px !important; }
+  .btn-share { font-size: 10px !important; padding: 2px 7px !important; }
+  .tour-dismiss { font-size: 14px !important; padding: 1px 4px !important; }
+  .isa-list { max-height: 78px !important; overflow: hidden !important; }
+
   .workspace {
     grid-template-columns: 332px minmax(0, 1fr) !important;
     gap: 10px !important;
-    padding: 8px 14px 10px !important;
-    height: calc(720px - 49px) !important;
+    padding: 6px 14px 8px !important;
+    height: calc(720px - 78px) !important;
     max-width: 1280px !important;
     align-items: stretch !important;
   }
@@ -444,48 +454,53 @@ async function captureVisualizerFrames(browser, port, framesDir, posterPath) {
     for (let f = 0; f < TOTAL_FRAMES; f += 1) {
       const tickStart = Date.now();
 
-      // 0.0-5.5s (frames 0..164): Rule 110 fractal g0->g28 (28 clicks), noise melt sigma 0->0.008, snap back.
+      // 0.0-4.0s (frames 0..119): Rule 110 fractal g0->g28 (28 clicks) on clean 146/146 weights.
       if (f >= 4 && f <= 85 && (f - 4) % 3 === 0) {
         await page.locator('#btn-step-next').click();
         await waitPaint(page);
-      } else if (f >= 98 && f <= 130 && (f - 98) % 4 === 0) {
-        const stepIdx = Math.floor((f - 98) / 4); // 0..8
-        const sigma = Number((stepIdx * 0.001).toFixed(3));
-        await setSigma(page, sigma);
-      } else if (f === 148) {
-        await page.locator('.chip[data-sigma="0"]').click();
+      }
+
+      // 4.0-8.0s (frames 120..239): Surgical Weight-Space Ablation (XOR->OR, Scratch Explode, Restore 146w).
+      if (f === 120) {
+        await page.locator('.tour-step[data-tour-step="2"]').click();
+        await waitPaint(page);
+      } else if (f === 170) {
+        await page.locator('#ablation-presets .chip[data-ablate="wipe_scratch_a"]').click();
+        await waitPaint(page);
+      } else if (f === 212) {
+        await page.locator('#btn-isa-restore').click();
         await waitPaint(page);
       }
 
-      // 5.5-10.0s (frames 165..299): 8-bit Fibonacci state machine 0 -> 233 (13 clicks).
-      if (f === 165) {
+      // 8.0-11.5s (frames 240..344): 8-bit Fibonacci state machine 0 -> 233 (13 clicks).
+      if (f === 240) {
         await page.locator('#circuit-selector .seg-btn[data-circuit="fibonacci_8bit"]').click();
         await page.waitForSelector('#fib-tape:not(.hidden)', { state: 'visible', timeout: 15000 });
         await page.locator('#btn-step-reset').click();
         await waitPaint(page);
-      } else if (f >= 175 && f <= 259 && (f - 175) % 7 === 0) {
+      } else if (f >= 248 && f <= 332 && (f - 248) % 7 === 0) {
         await page.locator('#btn-step-next').click();
         await waitPaint(page);
       }
 
-      // 10.0-15.0s (frames 300..449): Live Custom Logic Compiler (2-bit Multiplier -> 3x3=9 + attn arcs).
-      if (f === 300) {
-        await page.locator('#circuit-selector .seg-btn[data-circuit="custom"]').click();
+      // 11.5-15.0s (frames 345..449): Live Custom Logic Compiler (2-bit Multiplier -> 3x3=9 + attn arcs).
+      if (f === 345) {
+        await page.locator('.tour-step[data-tour-step="3"]').click();
         await page.waitForSelector('#custom-editor-box:not(.hidden)', { state: 'visible', timeout: 15000 });
         await waitPaint(page);
-      } else if (f === 314) {
+      } else if (f === 360) {
         await page.locator('#custom-preset-row .chip', { hasText: '2-bit Mul' }).click();
         await waitPaint(page);
-      } else if (f === 334) {
+      } else if (f === 378) {
         await page.locator('#btn-compile-dsl').click();
         await waitPaint(page);
-      } else if (f === 352) {
+      } else if (f === 394) {
         await page.locator('.bit-btn', { hasText: 'a1' }).click();
         await waitPaint(page);
-      } else if (f === 370) {
+      } else if (f === 408) {
         await page.locator('.bit-btn', { hasText: 'b1' }).click();
         await waitPaint(page);
-      } else if (f === 388) {
+      } else if (f === 422) {
         const nodeCount = await page.locator('#layer-nodes .gate-node').count();
         await selectGateByIndex(page, Math.max(0, nodeCount - 1));
       }
@@ -596,6 +611,10 @@ async function main() {
     const batchSvg = path.join(CHARTS_DIR, 'batch_throughput.svg');
     if (fs.existsSync(batchSvg)) {
       await exportSvgToPng2x(browser, batchSvg, path.join(CHARTS_DIR, 'batch_throughput.png'));
+    }
+    const sgdSvg = path.join(CHARTS_DIR, 'sgd_vs_analytic.svg');
+    if (fs.existsSync(sgdSvg)) {
+      await exportSvgToPng2x(browser, sgdSvg, path.join(CHARTS_DIR, 'sgd_vs_analytic.png'));
     }
 
     const posterPath = path.join(DEMO_DIR, 'loopgate_poster.png');
