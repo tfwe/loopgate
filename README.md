@@ -1,6 +1,6 @@
 # loopgate
 
-**An 8,352-parameter (33.4 KB) looped transformer with zero gradient training that simulates arbitrary combinational and clocked digital logic circuits — in one persistent Triton kernel launch on RTX 5070 Ti (`sm_120`), 100% exact in native FP16/BF16, with a zero-backend WebGPU visualizer.**
+**An 8,352-parameter (33.4 KB) looped transformer with zero gradient training that simulates arbitrary combinational and clocked digital logic circuits — running in one persistent Triton TF32 kernel launch on RTX 5070 Ti (`sm_120`, 48.8 μs on `adder_4bit` at `R=16`), verified 100% exact in PyTorch native FP16/BF16 (`run_torch` at combinational depth, 224 cases), with a zero-backend WebGPU visualizer.**
 
 No `float64` precision crutch. No `1e13` attention logit hacks. No circuit logic inside the runner. Every weight is analytically compiled into a single shared 2-head, 40-wide, 32-FFN transformer block without LayerNorm or RMSNorm, executed identically by NumPy, PyTorch, Triton, pure-FP32 WGSL WebGPU, and pure-JS fallback.
 
@@ -9,11 +9,19 @@ No `float64` precision crutch. No `1e13` attention logit hacks. No circuit logic
 | **Total parameters** | `8,352` (`33,408` B = `32.6` KiB FP32; `< 20,000` budget, zeros included) | [`artifacts/model_meta.json`](artifacts/model_meta.json) |
 | **Nonzero parameters** | `226` / `8,352` (`97.29%` sparse; `146` nonzero in the looped block) | [`artifacts/weights.bin`](artifacts/weights.bin) |
 | **Kernel launches (`R=32`)** | `1` persistent CUDA kernel launch (`grid=(B,)`) | `tests/test_triton_parity.py` |
-| **4-bit Adder latency (`R=64`)** | **`0.178 ms`** median (`11.74×` vs FP32 CUDA Graphs, **`10.21×`** vs TF32 CUDA Graphs) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
-| **128-node DAG latency (`R=64`)** | **`0.552 ms`** median (`4.16×` vs FP32 CUDA Graphs, **`3.60×`** vs TF32 CUDA Graphs) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
-| **Native FP16 / BF16 exactness** | **100.00%** output & all-node exact across `224` cases (`0.00e+00` worst `CH_VAL` error) | [`artifacts/noise_sweep.json`](artifacts/noise_sweep.json) |
+| **4-bit Adder latency (`R=64`)** | **`0.178 ms`** median (`11.94×` vs FP32 CUDA Graphs, **`11.03×`** vs TF32 CUDA Graphs) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
+| **128-node DAG latency (`R=64`)** | **`0.555 ms`** median (`4.46×` vs FP32 CUDA Graphs, **`3.74×`** vs TF32 CUDA Graphs) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
+| **PyTorch native FP16 / BF16 exactness** | **100.00%** output & all-node exact across `224` cases (`run_torch` at combinational depth; `0.00e+00` worst `CH_VAL` error) | [`artifacts/noise_sweep.json`](artifacts/noise_sweep.json) |
 | **Weight-noise survival (100% prefix)** | Additive `σ ≤ 0.001–0.002` · Multiplicative `σ ≤ 0.002–0.005` (`5` seeds/`σ`) | [`artifacts/noise_sweep.json`](artifacts/noise_sweep.json) |
 | **Runner purity** | Zero circuit/logic/norm imports or terms in [`src/runner.py`](src/runner.py) | AST check in `tests/test_runner_generic.py` |
+
+---
+
+## Demo
+
+![loopgate 10-second live visualizer demo: carry ripple propagation, live bit toggle, Gaussian noise collapse and recovery](artifacts/demo/loopgate_demo.gif)
+
+*12-second capture of the zero-backend visualizer (`web/`) running `adder_4bit` (`15+1`): carry propagation across loop steps `t = 0..9` with live attention arcs, an interactive input bit flip (`15+1 → 15+0 → 15+1`), and Gaussian weight-noise collapse (`σ: 0.000 → 0.010`) with instant recovery.*
 
 ---
 
@@ -27,18 +35,18 @@ Because the persistent Triton kernel uses TF32 matmuls (`tf32x3` on `W2` and opt
 
 | Circuit | `N` | Depth | `R` | Eager (FP32) | `torch.compile` (FP32) | CUDA Graphs (FP32) | CUDA Graphs (TF32) | Persistent Triton (1 launch) | vs GrpFP32 | vs GrpTF32 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `adder_4bit` | 29 | 9 | 16 | 2.1816 ms | 2.0824 ms | 0.4967 ms | 0.4568 ms | **0.0488 ms** | 10.19× | **9.37×** |
-| `adder_4bit` | 29 | 9 | 64 | 9.3469 ms | 9.2435 ms | 2.0872 ms | 1.8155 ms | **0.1778 ms** | 11.74× | **10.21×** |
-| `adder_4bit` | 29 | 9 | 128 | 19.3336 ms | 20.1084 ms | 4.3211 ms | 3.9811 ms | **0.3499 ms** | 12.35× | **11.38×** |
-| `adder_8bit` | 57 | 17 | 16 | 2.1915 ms | 2.1534 ms | 0.5274 ms | 0.4728 ms | **0.0672 ms** | 7.85× | **7.04×** |
-| `adder_8bit` | 57 | 17 | 64 | 10.5800 ms | 9.7991 ms | 2.3621 ms | 2.0381 ms | **0.2495 ms** | 9.47× | **8.17×** |
-| `adder_8bit` | 57 | 17 | 128 | 18.7760 ms | 19.8502 ms | 4.6711 ms | 4.2241 ms | **0.4953 ms** | 9.43× | **8.53×** |
-| `alu_4bit` | 70 | 11 | 16 | 2.4098 ms | 2.1305 ms | 0.5386 ms | 0.4741 ms | **0.1409 ms** | 3.82× | **3.36×** |
-| `alu_4bit` | 70 | 11 | 64 | 9.4934 ms | 8.7849 ms | 2.2891 ms | 2.0271 ms | **0.5424 ms** | 4.22× | **3.74×** |
-| `alu_4bit` | 70 | 11 | 128 | 20.7476 ms | 20.2042 ms | 4.7385 ms | 4.0517 ms | **1.0790 ms** | 4.39× | **3.75×** |
-| `circuit_128node` | 128 | 1 | 16 | 2.2755 ms | 2.1329 ms | 0.5581 ms | 0.4666 ms | **0.1430 ms** | 3.90× | **3.26×** |
-| `circuit_128node` | 128 | 1 | 64 | 9.4745 ms | 8.2741 ms | 2.2952 ms | 1.9876 ms | **0.5516 ms** | 4.16× | **3.60×** |
-| `circuit_128node` | 128 | 1 | 128 | 21.2836 ms | 19.8851 ms | 4.9362 ms | 3.9647 ms | **1.0974 ms** | 4.50× | **3.61×** |
+| `adder_4bit` | 29 | 9 | 16 | 2.3279 ms | 2.1988 ms | 0.4997 ms | 0.4608 ms | **0.0488 ms** | 10.25× | **9.45×** |
+| `adder_4bit` | 29 | 9 | 64 | 9.4319 ms | 8.6651 ms | 2.1230 ms | 1.9621 ms | **0.1778 ms** | 11.94× | **11.03×** |
+| `adder_4bit` | 29 | 9 | 128 | 20.0524 ms | 20.3457 ms | 4.3347 ms | 4.0057 ms | **0.3499 ms** | 12.39× | **11.45×** |
+| `adder_8bit` | 57 | 17 | 16 | 2.2932 ms | 2.1191 ms | 0.5287 ms | 0.4756 ms | **0.0672 ms** | 7.86× | **7.08×** |
+| `adder_8bit` | 57 | 17 | 64 | 9.6403 ms | 8.6149 ms | 2.2609 ms | 2.0584 ms | **0.2515 ms** | 8.99× | **8.18×** |
+| `adder_8bit` | 57 | 17 | 128 | 18.5135 ms | 19.8585 ms | 4.7288 ms | 4.2430 ms | **0.4951 ms** | 9.55× | **8.57×** |
+| `alu_4bit` | 70 | 11 | 16 | 2.3471 ms | 2.1277 ms | 0.5406 ms | 0.4778 ms | **0.1410 ms** | 3.84× | **3.39×** |
+| `alu_4bit` | 70 | 11 | 64 | 9.8674 ms | 9.4511 ms | 2.3812 ms | 2.0184 ms | **0.5424 ms** | 4.39× | **3.72×** |
+| `alu_4bit` | 70 | 11 | 128 | 19.5235 ms | 19.6782 ms | 4.7985 ms | 4.2239 ms | **1.0862 ms** | 4.42× | **3.89×** |
+| `circuit_128node` | 128 | 1 | 16 | 2.2718 ms | 2.2032 ms | 0.5629 ms | 0.4669 ms | **0.1430 ms** | 3.94× | **3.27×** |
+| `circuit_128node` | 128 | 1 | 64 | 9.4528 ms | 9.3117 ms | 2.4733 ms | 2.0756 ms | **0.5549 ms** | 4.46× | **3.74×** |
+| `circuit_128node` | 128 | 1 | 128 | 19.1558 ms | 18.6137 ms | 4.9381 ms | 4.1394 ms | **1.1060 ms** | 4.47× | **3.74×** |
 
 Why the persistent kernel wins: at `d_model=40`, `d_ff=32`, and `N ≤ 128`, every step's hidden state fits completely in SM registers and shared memory. Eager, `torch.compile`, and CUDA Graphs still round-trip activations through HBM/L2 between hundreds of tiny per-step kernel launches; fusing all `R` iterations into a single `@triton.jit` launch eliminates both dispatch and intermediate memory traffic. Notice the step jump between `adder_8bit` (`BLOCK_N=64`, `4` warps) and `alu_4bit` (`BLOCK_N=128`, `8` warps) where the kernel transitions to the 128-node tile.
 
@@ -46,7 +54,7 @@ Why the persistent kernel wins: at `d_model=40`, `d_ff=32`, and `N ≤ 128`, eve
 
 ## 2. Precision & Weight-Noise Collapse Analysis
 
-![Bounded Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives Multiplicative Noise](artifacts/charts/noise_collapse.svg)
+![Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives up to σ ≤ 0.005 Multiplicative Noise](artifacts/charts/noise_collapse.svg)
 
 ### Precision Sweep (`σ = 0`, 224 evaluations across 3 suites)
 
@@ -84,7 +92,7 @@ Many analytic transformer constructions use extreme logit temperatures (`~1e13` 
 | **Multiplicative** `W · (1 + N(0, σ²))` | `adder_8bit` (d=17) | `0.005` | `0.010` | `0.010` |
 | **Multiplicative** `W · (1 + N(0, σ²))` | `fuzzed_dags` (d≤7) | `0.005` | `0.010` | `0.030` |
 
-**Why additive vs multiplicative noise diverge by 2×–5×:** The compiled weights are **`97.29%` sparse** (`8,126` exact zeros out of `8,352` parameters). Multiplicative noise `W · (1 + ε)` leaves every structural zero identically zero, so perturbations stay confined to the 226 active signal paths and only need to respect the `±1.5` `τ(z)` deadband. Additive noise `W + ε` fills all `8,126` zeros with dense Gaussian cross-talk across address bits, scratch channels, and residual streams, injecting compounding drift over `R` recurrent steps (mean max value error on `adder_8bit` reaches `2.46 × 10^{12}` at `σ = 0.1` additive vs `7.06 × 10^{10}` multiplicative, while remaining 100% finite).
+**Why additive vs multiplicative noise diverge by 2×–5×:** The compiled weights are **`97.29%` sparse** (`8,126` exact zeros out of `8,352` parameters). Multiplicative noise `W · (1 + ε)` leaves every structural zero identically zero, so perturbations stay confined to the 226 active signal paths and only need to respect the `±1.5` `τ(z)` deadband. Additive noise `W + ε` fills all `8,126` zeros with dense Gaussian cross-talk across address bits, scratch channels, and residual streams, likely injecting compounding drift over `R` recurrent steps (mean max value error on `adder_8bit` reaches `2.46 × 10^{12}` at `σ = 0.1` additive vs `7.06 × 10^{10}` multiplicative, while remaining 100% finite).
 
 ---
 
@@ -150,7 +158,7 @@ We explicitly publish constraints rather than hiding them:
 - **TF32 matmuls in Triton:** Triton uses TF32 tensor-core dots for `Q/K/V`, `QK^T`, `PV`, `W_o`, and `W1`, with FP32 softmax and `tf32x3` on `W2` (and optional `embed`/`out`). Discrete outputs are exact with `CH_VAL` drift guaranteed `< 1e-3` (measured `0.0` across all 12 benchmark cells).
 - **128-node circuit ceiling:** 7-bit bipolar addresses cap a single circuit at `128` gates; larger circuits require widening `ADDR_BITS` and `d_model`.
 - **Sequential `clk_pulse` contract:** Synchronous circuits assume `clk_pulse=0` settling ticks followed by a single `clk_pulse=1` capture tick (see [`src/sim_oracle.py`](src/sim_oracle.py)).
-- **Sub-1 ms `p95` tail at `R ≥ 64`, `N ≥ 70`:** `triton_persistent` achieves `< 1 ms` median up to `R=64` on all 4 circuits (`0.178–0.552 ms`), and `< 1 ms` `event_p95_ms` at `R=32` on all 4 circuits (`tests/test_triton_parity.py`). At `R=128`, `alu_4bit` (`1.079 ms`) and `circuit_128node` (`1.097 ms`) sit just above 1 ms median.
+- **Above-1 ms latency at `R=128`, `N ≥ 70`:** `triton_persistent` stays `< 1 ms` on both median (`0.178–0.555 ms`) and `event_p95_ms` (`0.449–0.947 ms`) up to `R=64` across all 4 circuits (and `< 1 ms` `event_p95_ms` at `R=32` in `tests/test_triton_parity.py`). At `R=128`, `adder_4bit` (`0.350 ms` median, `0.628 ms` p95) and `adder_8bit` (`0.495 ms` median, `0.908 ms` p95) remain sub-1 ms while `alu_4bit` (`1.086 ms` median, `1.969 ms` p95) and `circuit_128node` (`1.106 ms` median, `1.955 ms` p95) exceed 1 ms.
 
 ---
 
@@ -158,7 +166,7 @@ We explicitly publish constraints rather than hiding them:
 
 ### Reproduce Artifacts, Charts, and Tests
 
-Using Python 3.12+ with PyTorch (`cu128`), Triton, NumPy, pytest, and Node.js (for WebGPU JS parity tests):
+Using Python 3.12+ with PyTorch (`cu128`), Triton, NumPy, pytest, and Node.js (for JS reference engine parity tests; note that CI and `tests/test_webgpu_parity.py` verify the pure-JS `f32` reference engine plus static WGSL shader/layout checks rather than headless GPU WebGPU execution):
 
 ```bash
 # Optional: regenerate analytic weights, model_meta.json, and golden_trace.json
@@ -196,4 +204,4 @@ python3 -m http.server 8000
 | [`scripts/generate_charts.py`](scripts/generate_charts.py) | Zero-dependency stdlib SVG chart generator |
 | [`web/`](web/) | Pure-`f32` WGSL compute shader + interactive visualizer (`index.html`, `style.css`, `engine.js`, `main.js`) |
 | [`artifacts/`](artifacts/) | Exported weights (`weights.bin`, `weights.npz`), metadata, golden traces, benchmark JSONs, and SVG charts |
-| [`tests/`](tests/) | 76 unit, AST-purity, accuracy, Triton single-launch, SMEM/PTX, and WebGPU/WGSL parity tests |
+| [`tests/`](tests/) | 76 unit, AST-purity, accuracy, Triton single-launch, SMEM/PTX, and JS reference engine / static WGSL parity tests |
