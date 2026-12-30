@@ -1395,3 +1395,53 @@ input[type="range"] {
   background: var(--surface-alt);
   color: var(--ink);
 }
+
+/* === Above-the-Canvas Active Ablation Banner === */
+.stage-ablation-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 12px;
+}
+
+.stage-ablation-banner.hidden {
+  display: none;
+}
+
+.stage-ablation-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  line-height: 1.35;
+}
+
+.stage-ablation-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.btn-restore-inline {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-color: #fca5a5;
+  background: #ffffff;
+  color: #991b1b;
+}
+
+.btn-restore-inline:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+}

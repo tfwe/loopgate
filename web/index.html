@@ -19,7 +19,7 @@
     <div class="telemetry-bar" role="status" aria-label="Live runtime telemetry">
       <div class="tel-item">
         <span class="tel-label">Weights</span>
-        <span class="tel-value mono" id="tel-params">8,352 / 33 KB</span>
+        <span class="tel-value mono" id="tel-params">146 / 146 ISA</span>
       </div>
       <div class="tel-item">
         <span class="tel-label">Backend</span>
@@ -233,6 +233,14 @@
         <span class="legend-item"><i class="line-swatch line-h2"></i>Head 2 (fanin_b)</span>
         <span class="legend-item"><i class="ring-swatch ring-wave"></i>wave pulse</span>
         <span class="legend-item"><i class="ring-swatch ring-err"></i>oracle mismatch</span>
+      </div>
+
+      <div class="stage-ablation-banner hidden" id="stage-ablation-banner" role="alert">
+        <div class="stage-ablation-copy">
+          <span class="stage-ablation-pill mono">ABLATION ACTIVE</span>
+          <span id="stage-ablation-text"></span>
+        </div>
+        <button type="button" class="btn btn-restore-inline" id="btn-stage-restore">Restore 146 / 146 weights</button>
       </div>
 
       <div class="fib-tape hidden" id="fib-tape" aria-label="Fibonacci sequence computed by transformer"></div>
