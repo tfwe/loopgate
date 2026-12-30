@@ -55,6 +55,7 @@ const state = {
   minTauMargin: 1.5,
   computeMs: 0.0,
   lastBackend: 'init',
+  runId: 0,
 
   // Shift register action history for deterministic replay on noise/fp16 changes
   srHistory: [],      // Array<{ kind: 'settle' | 'capture', serialIn: number }>
@@ -273,6 +274,7 @@ async function runSimulation() {
     return;
   }
 
+  const runId = ++state.runId;
   const depth = Math.max(circuit.combinational_depth, 1);
   const h0 = encodeCircuit(circuit, state.inputs, { clkPulse: 0 });
   const oracleTrace = oracleCombinationalTrace(circuit, state.inputs, depth);
@@ -283,6 +285,8 @@ async function runSimulation() {
     fp16Sim: state.fp16Sim,
     forceJS: state.forceJS,
   });
+
+  if (runId !== state.runId) return;
 
   state.trace = res.trace;
   state.attnTrace = res.attnTrace;
@@ -301,6 +305,14 @@ async function runSimulation() {
 }
 
 async function replayShiftRegister() {
+  if (!state.artifacts || !state.engine) return;
+  const runId = ++state.runId;
+  const historySnapshot = state.srHistory.slice();
+  const noiseSigma = state.noiseSigma;
+  const noiseSeed = state.noiseSeed;
+  const fp16Sim = state.fp16Sim;
+  const forceJS = state.forceJS;
+
   const circuit = activeCircuit();
   let h = encodeCircuit(circuit, [state.inputs[0] || 0], { clkPulse: 0 });
   let oracle = oracleInitState(circuit, [state.inputs[0] || 0]);
@@ -313,21 +325,23 @@ async function replayShiftRegister() {
 
   let minMargin = Number.POSITIVE_INFINITY;
   let totalMs = 0.0;
-  let backend = state.engine.webgpuAvailable && !state.forceJS ? 'webgpu-f32' : 'js-f32';
+  let backend = state.engine.webgpuAvailable && !forceJS ? 'webgpu-f32' : 'js-f32';
 
-  for (let idx = 0; idx < state.srHistory.length; idx += 1) {
-    const action = state.srHistory[idx];
+  for (let idx = 0; idx < historySnapshot.length; idx += 1) {
+    const action = historySnapshot[idx];
     const clk = action.kind === 'capture' ? 1 : 0;
     h = setCircuitInputs(h, circuit, [action.serialIn]);
     h = setClkPulse(h, circuit.num_nodes, clk);
     oracle[circuit.input_ids[0]] = action.serialIn ? 1 : 0;
 
     const res = await state.engine.runSteps(h, circuit.num_nodes, 1, {
-      noiseSigma: state.noiseSigma,
-      noiseSeed: state.noiseSeed,
-      fp16Sim: state.fp16Sim,
-      forceJS: state.forceJS,
+      noiseSigma,
+      noiseSeed,
+      fp16Sim,
+      forceJS,
     });
+
+    if (runId !== state.runId) return;
 
     h = setClkPulse(res.trace[1], circuit.num_nodes, 0);
     oracle = action.kind === 'capture' ? oracleClockStep(circuit, oracle) : oracleTick(circuit, oracle);
@@ -347,6 +361,8 @@ async function replayShiftRegister() {
     totalMs += res.computeMs;
     backend = res.backend;
   }
+
+  if (runId !== state.runId) return;
 
   state.trace = trace;
   state.attnTrace = attnTrace;
@@ -635,6 +651,11 @@ function renderAll() {
   const isGPU = state.lastBackend === 'webgpu-f32';
   backendBadge.textContent = isGPU ? 'WebGPU f32' : 'JS f32';
   backendBadge.classList.toggle('badge-gpu', isGPU);
+
+  if (state.engine && !state.engine.webgpuAvailable) {
+    dom['backend-switch'].classList.add('hidden');
+    dom['fallback-note'].textContent = `JS f32 fallback: ${state.engine.fallbackReason || 'WebGPU unavailable'}`;
+  }
 
   dom['tel-step'].textContent = `t = ${t} / ${maxStep}`;
   dom['tel-time'].textContent = `${state.computeMs.toFixed(2)} ms`;

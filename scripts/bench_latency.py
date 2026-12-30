@@ -1,11 +1,12 @@
-"""Honest 4-tier GPU latency benchmark ladder for loopgate Phase 3.
+"""Honest 5-tier GPU latency benchmark ladder for loopgate.
 
-Benchmarks four execution tiers on CUDA (FP32) with identical weights, inputs,
+Benchmarks five execution tiers on CUDA with identical weights, inputs,
 and forward semantics (`src/runner.py`):
-  1. PyTorch eager
-  2. torch.compile(mode="default")
-  3. torch.compile(mode="default") + CUDA Graphs
-  4. Persistent single-launch Triton kernel
+  1. PyTorch eager (strict FP32)
+  2. torch.compile(mode="default") (strict FP32)
+  3. torch.compile(mode="default") + CUDA Graphs (strict FP32)
+  4. torch.compile(mode="default") + CUDA Graphs (TF32 matmuls enabled)
+  5. Persistent single-launch Triton kernel (FP32 softmax + TF32 matmuls)
 
 Runnable as:
     python -m scripts.bench_latency
@@ -13,7 +14,8 @@ Runnable as:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -217,8 +219,22 @@ def _verify_parity(
     }
 
 
+@contextmanager
+def _matmul_precision(tf32: bool) -> Iterator[None]:
+    """Temporarily set PyTorch FP32 matmul precision (TF32 on vs strict IEEE FP32)."""
+    prev_precision = torch.get_float32_matmul_precision()
+    prev_allow_tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
+    try:
+        torch.set_float32_matmul_precision("high" if tf32 else "highest")
+        torch.backends.cuda.matmul.allow_tf32 = tf32
+        yield
+    finally:
+        torch.set_float32_matmul_precision(prev_precision)
+        torch.backends.cuda.matmul.allow_tf32 = prev_allow_tf32
+
+
 def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
-    """Execute the full 4-tier latency ladder and save results to JSON."""
+    """Execute the full 5-tier latency ladder and save results to JSON."""
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA GPU is required for scripts.bench_latency")
 
@@ -261,65 +277,98 @@ def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
     )
     print(
         f"{'Circuit':16s} {'N':>4s} {'R':>4s} | {'Eager(ms)':>10s} {'Compile(ms)':>11s} "
-        f"{'CUDAGraph(ms)':>13s} {'Triton(ms)':>10s} | {'vs Eager':>8s} {'vs Graph':>8s}"
+        f"{'GraphFP32(ms)':>13s} {'GraphTF32(ms)':>13s} {'Triton(ms)':>10s} | "
+        f"{'vs GrpFP32':>10s} {'vs GrpTF32':>10s}"
     )
-    print("-" * 102)
+    print("-" * 120)
 
     for label, circuit, inputs in circuits:
         h0 = encode_circuit(circuit, inputs, clk_pulse=0, dtype=torch.float32, as_torch=True, device=device)
 
         for num_steps in LOOP_COUNTS:
-            with torch.no_grad():
-                ref = run_torch(h0, weights, num_steps=num_steps, dtype=torch.float32, device=device)
+            with _matmul_precision(False):
+                with torch.no_grad():
+                    ref = run_torch(h0, weights, num_steps=num_steps, dtype=torch.float32, device=device)
+                    torch.cuda.synchronize()
+
+                # Reset Dynamo cache per (circuit, R) so every config compiles cleanly without falling back.
+                torch._dynamo.reset()
+
+                # Tier 1: PyTorch eager (strict FP32)
+                eager_fn = _make_eager_runner(w_gpu, num_steps)
+                with torch.no_grad():
+                    y_eager = eager_fn(h0)
+                    torch.cuda.synchronize()
+                parity_eager = _verify_parity(f"{label}/R={num_steps}", "pytorch_eager", y_eager, ref)
+                t_eager = _measure_tier(lambda: eager_fn(h0))
+
+                # Tier 2: torch.compile(mode="default") (strict FP32)
+                compiled_fn = torch.compile(_make_eager_runner(w_gpu, num_steps), mode="default")
+                with torch.no_grad():
+                    # Warm up compilation before checking parity or timing.
+                    for _ in range(5):
+                        y_compiled = compiled_fn(h0)
+                    torch.cuda.synchronize()
+                parity_compiled = _verify_parity(
+                    f"{label}/R={num_steps}", "torch_compile_default", y_compiled, ref
+                )
+                t_compiled = _measure_tier(lambda: compiled_fn(h0))
+
+                # Tier 3: torch.compile(mode="default") + CUDA Graphs (strict FP32)
+                static_in = h0.clone()
+                static_out = torch.empty_like(h0)
+                capture_stream = torch.cuda.Stream(device=device)
+                capture_stream.wait_stream(torch.cuda.current_stream(device=device))
+                with torch.no_grad(), torch.cuda.stream(capture_stream):
+                    for _ in range(3):
+                        static_out.copy_(compiled_fn(static_in))
+                torch.cuda.current_stream(device=device).wait_stream(capture_stream)
                 torch.cuda.synchronize()
 
-            # Reset Dynamo cache per (circuit, R) so every config compiles cleanly without falling back.
-            torch._dynamo.reset()
-
-            # Tier 1: PyTorch eager
-            eager_fn = _make_eager_runner(w_gpu, num_steps)
-            with torch.no_grad():
-                y_eager = eager_fn(h0)
-                torch.cuda.synchronize()
-            parity_eager = _verify_parity(f"{label}/R={num_steps}", "pytorch_eager", y_eager, ref)
-            t_eager = _measure_tier(lambda: eager_fn(h0))
-
-            # Tier 2: torch.compile(mode="default")
-            compiled_fn = torch.compile(_make_eager_runner(w_gpu, num_steps), mode="default")
-            with torch.no_grad():
-                # Warm up compilation before checking parity or timing.
-                for _ in range(5):
-                    y_compiled = compiled_fn(h0)
-                torch.cuda.synchronize()
-            parity_compiled = _verify_parity(
-                f"{label}/R={num_steps}", "torch_compile_default", y_compiled, ref
-            )
-            t_compiled = _measure_tier(lambda: compiled_fn(h0))
-
-            # Tier 3: torch.compile(mode="default") + CUDA Graphs
-            static_in = h0.clone()
-            static_out = torch.empty_like(h0)
-            capture_stream = torch.cuda.Stream(device=device)
-            capture_stream.wait_stream(torch.cuda.current_stream(device=device))
-            with torch.no_grad(), torch.cuda.stream(capture_stream):
-                for _ in range(3):
+                graph = torch.cuda.CUDAGraph()
+                with torch.no_grad(), torch.cuda.graph(graph):
                     static_out.copy_(compiled_fn(static_in))
-            torch.cuda.current_stream(device=device).wait_stream(capture_stream)
-            torch.cuda.synchronize()
+                torch.cuda.synchronize()
 
-            graph = torch.cuda.CUDAGraph()
-            with torch.no_grad(), torch.cuda.graph(graph):
-                static_out.copy_(compiled_fn(static_in))
-            torch.cuda.synchronize()
+                graph.replay()
+                torch.cuda.synchronize()
+                parity_graph = _verify_parity(
+                    f"{label}/R={num_steps}", "torch_compile_cudagraph", static_out, ref
+                )
+                t_graph = _measure_tier(graph.replay)
 
-            graph.replay()
-            torch.cuda.synchronize()
-            parity_graph = _verify_parity(
-                f"{label}/R={num_steps}", "torch_compile_cudagraph", static_out, ref
-            )
-            t_graph = _measure_tier(graph.replay)
+            # Tier 4: torch.compile(mode="default") + CUDA Graphs (TF32 matmuls enabled)
+            with _matmul_precision(True):
+                torch._dynamo.reset()
+                compiled_tf32_fn = torch.compile(_make_eager_runner(w_gpu, num_steps), mode="default")
+                with torch.no_grad():
+                    for _ in range(5):
+                        _ = compiled_tf32_fn(h0)
+                    torch.cuda.synchronize()
 
-            # Tier 4: Persistent single-launch Triton kernel
+                static_in_tf32 = h0.clone()
+                static_out_tf32 = torch.empty_like(h0)
+                capture_stream_tf32 = torch.cuda.Stream(device=device)
+                capture_stream_tf32.wait_stream(torch.cuda.current_stream(device=device))
+                with torch.no_grad(), torch.cuda.stream(capture_stream_tf32):
+                    for _ in range(3):
+                        static_out_tf32.copy_(compiled_tf32_fn(static_in_tf32))
+                torch.cuda.current_stream(device=device).wait_stream(capture_stream_tf32)
+                torch.cuda.synchronize()
+
+                graph_tf32 = torch.cuda.CUDAGraph()
+                with torch.no_grad(), torch.cuda.graph(graph_tf32):
+                    static_out_tf32.copy_(compiled_tf32_fn(static_in_tf32))
+                torch.cuda.synchronize()
+
+                graph_tf32.replay()
+                torch.cuda.synchronize()
+                parity_graph_tf32 = _verify_parity(
+                    f"{label}/R={num_steps}", "torch_compile_cudagraph_tf32", static_out_tf32, ref
+                )
+                t_graph_tf32 = _measure_tier(graph_tf32.replay)
+
+            # Tier 5: Persistent single-launch Triton kernel (FP32 softmax + TF32 matmuls)
             triton_out = torch.empty_like(h0)
             with torch.no_grad():
                 run_triton_persistent(h0, pw, num_steps=num_steps, out=triton_out)
@@ -333,12 +382,14 @@ def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
             speedup_vs_eager = t_eager["do_bench_median_ms"] / t_triton["do_bench_median_ms"]
             speedup_vs_compile = t_compiled["do_bench_median_ms"] / t_triton["do_bench_median_ms"]
             speedup_vs_graph = t_graph["do_bench_median_ms"] / t_triton["do_bench_median_ms"]
+            speedup_vs_graph_tf32 = t_graph_tf32["do_bench_median_ms"] / t_triton["do_bench_median_ms"]
 
             print(
                 f"{label:16s} {circuit.num_nodes:4d} {num_steps:4d} | "
                 f"{t_eager['do_bench_median_ms']:10.4f} {t_compiled['do_bench_median_ms']:11.4f} "
-                f"{t_graph['do_bench_median_ms']:13.4f} {t_triton['do_bench_median_ms']:10.4f} | "
-                f"{speedup_vs_eager:7.2f}x {speedup_vs_graph:7.2f}x"
+                f"{t_graph['do_bench_median_ms']:13.4f} {t_graph_tf32['do_bench_median_ms']:13.4f} "
+                f"{t_triton['do_bench_median_ms']:10.4f} | "
+                f"{speedup_vs_graph:9.2f}x {speedup_vs_graph_tf32:9.2f}x"
             )
 
             rows.append(
@@ -351,6 +402,7 @@ def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
                         "pytorch_eager": {**t_eager, "parity": parity_eager},
                         "torch_compile_default": {**t_compiled, "parity": parity_compiled},
                         "torch_compile_cudagraph": {**t_graph, "parity": parity_graph},
+                        "torch_compile_cudagraph_tf32": {**t_graph_tf32, "parity": parity_graph_tf32},
                         "triton_persistent": {
                             **t_triton,
                             "kernel_launches": triton_kernel_launches,
@@ -360,6 +412,7 @@ def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
                     "speedup_triton_vs_eager": round(speedup_vs_eager, 3),
                     "speedup_triton_vs_compile": round(speedup_vs_compile, 3),
                     "speedup_triton_vs_cudagraph": round(speedup_vs_graph, 3),
+                    "speedup_triton_vs_cudagraph_tf32": round(speedup_vs_graph_tf32, 3),
                 }
             )
 
@@ -380,6 +433,8 @@ def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
         },
         "methodology": {
             "dtype": "float32",
+            "batch_size": 1,
+            "tf32_matched_baseline": True,
             "warmup_iters": 25,
             "event_iters": 100,
             "do_bench_warmup_ms": 50,
@@ -387,8 +442,29 @@ def run_benchmark_suite(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
             "notes": (
                 "All tiers use pre-resident CUDA FP32 weights and inputs, excluding compile and "
                 "host-to-device copy overhead. torch._dynamo.reset() is called per (circuit, R) "
-                "to prevent cache-limit fallback."
+                "to prevent cache-limit fallback. Tiers 1-3 run strict IEEE FP32; Tier 4 enables "
+                "TF32 matmuls (torch.set_float32_matmul_precision('high'), allow_tf32=True) to "
+                "match Triton's TF32 dot precision."
             ),
+            "caveats": {
+                "batch_size_1_single_cta": (
+                    f"Single-circuit (B=1) persistent Triton launches grid=(1,), occupying 1 of "
+                    f"{int(props.multi_processor_count)} SMs to minimize single-circuit latency; "
+                    "grid=(B,) scales across SMs for batched execution."
+                ),
+                "tf32_comparison": (
+                    "Triton persistent kernel uses TF32 matmuls (tf32x3 on W2 and optional embed/out) "
+                    "with FP32 softmax. Compare primarily against torch_compile_cudagraph_tf32 for "
+                    "like-for-like precision; strict FP32 baselines are reported alongside."
+                ),
+                "register_spills": {
+                    "spills_by_circuit": {k: int(v["n_spills"]) for k, v in resource_summary.items()},
+                    "note": (
+                        "BLOCK_N=64/128 hits the 255-register ceiling with minor local-memory spills "
+                        "while staying well below the 99 KB sm_120 SMEM limit."
+                    ),
+                },
+            },
         },
         "triton_kernel_resources": resource_summary,
         "results": rows,

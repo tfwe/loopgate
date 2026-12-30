@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 565" width="1060" height="565" role="img" aria-label="Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.4× vs TF32)">
+  <title>Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.4× vs TF32)</title>
+  <style>
+    .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
+    .title { font-size: 20.5px; font-weight: 700; fill: #0F172A; letter-spacing: -0.02em; }
+    .subtitle { font-size: 12px; fill: #475569; }
+    .panel-title { font-size: 12.5px; font-weight: 700; fill: #1E293B; letter-spacing: 0.01em; }
+    .panel-sub { font-size: 10.5px; fill: #64748B; }
+    .tick { font-size: 10px; fill: #64748B; }
+    .label { font-size: 11px; fill: #1E293B; font-weight: 600; }
+    .label-sub { font-size: 9.5px; fill: #64748B; }
+    .val { font-size: 9.6px; fill: #334155; font-weight: 500; }
+    .val-accent { font-size: 9.8px; fill: #B5391B; font-weight: 700; }
+    .legend { font-size: 10.3px; fill: #334155; }
+    .caption { font-size: 9.8px; fill: #64748B; }
+  </style>
+  <rect x="0" y="0" width="1060" height="565" fill="#FAF9F6"/>
+  <rect x="40" y="22" width="36" height="3" fill="#D94E2A"/>
+  <text x="40" y="50" class="sans title">Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.4× vs TF32)</text>
+  <text x="40" y="70" class="sans subtitle">RTX 5070 Ti (sm_120, 70 SMs)  ·  8,352 params (32.6 KiB FP32)  ·  B=1 single-CTA  ·  triton.testing.do_bench median latency</text>
+  <rect x="40.0" y="86.5" width="11" height="9" rx="1.5" fill="#CBD5E1"/>
+  <text x="56.0" y="95.0" class="sans legend">PyTorch eager (FP32)</text>
+  <rect x="188.0" y="86.5" width="11" height="9" rx="1.5" fill="#94A3B8"/>
+  <text x="204.0" y="95.0" class="sans legend">torch.compile (FP32)</text>
+  <rect x="326.0" y="86.5" width="11" height="9" rx="1.5" fill="#1E293B"/>
+  <text x="342.0" y="95.0" class="sans legend">CUDA Graphs (FP32)</text>
+  <rect x="464.0" y="86.5" width="11" height="9" rx="1.5" fill="#0F766E"/>
+  <text x="480.0" y="95.0" class="sans legend">CUDA Graphs (TF32)</text>
+  <rect x="600.0" y="86.5" width="11" height="9" rx="1.5" fill="#D94E2A"/>
+  <text x="616.0" y="95.0" class="sans legend">Persistent Triton (1 launch, TF32)</text>
+  <rect x="40" y="114" width="590" height="392" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <rect x="650" y="114" width="370" height="392" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="58" y="138" class="sans panel-title">A. Execution-Tier Latency Ladder (R = 64 loops)</text>
+  <text x="58" y="154" class="sans panel-sub">Log scale (ms) — lower is faster; direct labels show median latency</text>
+  <line x1="180.6" y1="174.0" x2="180.6" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="180.6" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">0.05</text>
+  <line x1="219.5" y1="174.0" x2="219.5" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="219.5" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">0.1</text>
+  <line x1="258.4" y1="174.0" x2="258.4" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="258.4" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">0.2</text>
+  <line x1="309.8" y1="174.0" x2="309.8" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="309.8" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">0.5</text>
+  <line x1="348.6" y1="174.0" x2="348.6" y2="466.0" stroke="#D94E2A" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="348.6" y="482.0" text-anchor="middle" class="mono tick" fill="#D94E2A">1</text>
+  <line x1="387.5" y1="174.0" x2="387.5" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="387.5" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">2</text>
+  <line x1="438.9" y1="174.0" x2="438.9" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="438.9" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">5</text>
+  <line x1="477.8" y1="174.0" x2="477.8" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="477.8" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">10</text>
+  <line x1="516.6" y1="174.0" x2="516.6" y2="466.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="516.6" y="482.0" text-anchor="middle" class="mono tick" fill="#64748B">20</text>
+  <text x="348.6" y="169.0" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#D94E2A">1 ms target</text>
+  <text x="350.0" y="499.0" text-anchor="middle" class="sans tick">Latency (ms, log₁₀ scale)</text>
+  <text x="142.0" y="207.5" text-anchor="end" class="sans label">4-bit Adder</text>
+  <text x="142.0" y="220.5" text-anchor="end" class="mono label-sub">N=29, d=9</text>
+  <rect x="152.0" y="180.2" width="322.5" height="10.5" rx="1.5" fill="#CBD5E1"/>
+  <text x="479.5" y="189.2" class="mono val">9.43 ms</text>
+  <rect x="152.0" y="192.8" width="317.7" height="10.5" rx="1.5" fill="#94A3B8"/>
+  <rect x="152.0" y="205.2" width="238.8" height="10.5" rx="1.5" fill="#1E293B"/>
+  <text x="395.8" y="214.2" class="mono val">2.12 ms</text>
+  <rect x="152.0" y="217.8" width="234.4" height="10.5" rx="1.5" fill="#0F766E"/>
+  <text x="391.4" y="226.8" class="mono val">1.96 ms</text>
+  <rect x="152.0" y="230.2" width="99.8" height="10.5" rx="1.5" fill="#D94E2A"/>
+  <text x="256.8" y="239.2" class="mono val-accent">0.18 ms (11.0× vs TF32)</text>
+  <line x1="58" y1="247.0" x2="612" y2="247.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="142.0" y="280.5" text-anchor="end" class="sans label">8-bit Adder</text>
+  <text x="142.0" y="293.5" text-anchor="end" class="mono label-sub">N=57, d=17</text>
+  <rect x="152.0" y="253.2" width="323.7" height="10.5" rx="1.5" fill="#CBD5E1"/>
+  <text x="480.7" y="262.2" class="mono val">9.64 ms</text>
+  <rect x="152.0" y="265.8" width="317.4" height="10.5" rx="1.5" fill="#94A3B8"/>
+  <rect x="152.0" y="278.2" width="242.4" height="10.5" rx="1.5" fill="#1E293B"/>
+  <text x="399.4" y="287.2" class="mono val">2.26 ms</text>
+  <rect x="152.0" y="290.8" width="237.1" height="10.5" rx="1.5" fill="#0F766E"/>
+  <text x="394.1" y="299.8" class="mono val">2.06 ms</text>
+  <rect x="152.0" y="303.2" width="119.2" height="10.5" rx="1.5" fill="#D94E2A"/>
+  <text x="276.2" y="312.2" class="mono val-accent">0.25 ms (8.2× vs TF32)</text>
+  <line x1="58" y1="320.0" x2="612" y2="320.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="142.0" y="353.5" text-anchor="end" class="sans label">4-bit ALU</text>
+  <text x="142.0" y="366.5" text-anchor="end" class="mono label-sub">N=70, d=11</text>
+  <rect x="152.0" y="326.2" width="325.0" height="10.5" rx="1.5" fill="#CBD5E1"/>
+  <text x="482.0" y="335.2" class="mono val">9.87 ms</text>
+  <rect x="152.0" y="338.8" width="322.6" height="10.5" rx="1.5" fill="#94A3B8"/>
+  <rect x="152.0" y="351.2" width="245.3" height="10.5" rx="1.5" fill="#1E293B"/>
+  <text x="402.3" y="360.2" class="mono val">2.38 ms</text>
+  <rect x="152.0" y="363.8" width="236.0" height="10.5" rx="1.5" fill="#0F766E"/>
+  <text x="393.0" y="372.8" class="mono val">2.02 ms</text>
+  <rect x="152.0" y="376.2" width="162.3" height="10.5" rx="1.5" fill="#D94E2A"/>
+  <text x="319.3" y="385.2" class="mono val-accent">0.54 ms (3.7× vs TF32)</text>
+  <line x1="58" y1="393.0" x2="612" y2="393.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="142.0" y="426.5" text-anchor="end" class="sans label">128-node DAG</text>
+  <text x="142.0" y="439.5" text-anchor="end" class="mono label-sub">N=128, d=1</text>
+  <rect x="152.0" y="399.2" width="322.6" height="10.5" rx="1.5" fill="#CBD5E1"/>
+  <text x="479.6" y="408.2" class="mono val">9.45 ms</text>
+  <rect x="152.0" y="411.8" width="321.8" height="10.5" rx="1.5" fill="#94A3B8"/>
+  <rect x="152.0" y="424.2" width="247.4" height="10.5" rx="1.5" fill="#1E293B"/>
+  <text x="404.4" y="433.2" class="mono val">2.47 ms</text>
+  <rect x="152.0" y="436.8" width="237.6" height="10.5" rx="1.5" fill="#0F766E"/>
+  <text x="394.6" y="445.8" class="mono val">2.08 ms</text>
+  <rect x="152.0" y="449.2" width="163.6" height="10.5" rx="1.5" fill="#D94E2A"/>
+  <text x="320.6" y="458.2" class="mono val-accent">0.55 ms (3.7× vs TF32)</text>
+  <text x="668" y="138" class="sans panel-title">B. Scaling Across Loop Depth R</text>
+  <text x="668" y="154" class="sans panel-sub">CUDA Graphs (TF32) vs Persistent Triton (log ms)</text>
+  <line x1="702.0" y1="415.0" x2="948.0" y2="415.0" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="694.0" y="418.5" text-anchor="end" class="mono tick" fill="#64748B">0.05</text>
+  <line x1="702.0" y1="383.7" x2="948.0" y2="383.7" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="694.0" y="387.2" text-anchor="end" class="mono tick" fill="#64748B">0.1</text>
+  <line x1="702.0" y1="352.4" x2="948.0" y2="352.4" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="694.0" y="355.9" text-anchor="end" class="mono tick" fill="#64748B">0.2</text>
+  <line x1="702.0" y1="311.1" x2="948.0" y2="311.1" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="694.0" y="314.6" text-anchor="end" class="mono tick" fill="#64748B">0.5</text>
+  <line x1="702.0" y1="279.8" x2="948.0" y2="279.8" stroke="#D94E2A" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="694.0" y="283.3" text-anchor="end" class="mono tick" fill="#D94E2A">1</text>
+  <line x1="702.0" y1="248.6" x2="948.0" y2="248.6" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="694.0" y="252.1" text-anchor="end" class="mono tick" fill="#64748B">2</text>
+  <line x1="702.0" y1="207.3" x2="948.0" y2="207.3" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="694.0" y="210.8" text-anchor="end" class="mono tick" fill="#64748B">5</text>
+  <line x1="702.0" y1="176.0" x2="702.0" y2="438.0" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="702.0" y="454.0" text-anchor="middle" class="mono tick">R=16</text>
+  <line x1="825.0" y1="176.0" x2="825.0" y2="438.0" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="825.0" y="454.0" text-anchor="middle" class="mono tick">R=64</text>
+  <line x1="948.0" y1="176.0" x2="948.0" y2="438.0" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="948.0" y="454.0" text-anchor="middle" class="mono tick">R=128</text>
+  <text x="825.0" y="471.0" text-anchor="middle" class="sans tick">Shared-block loop iterations (R)</text>
+  <path d="M 702.0 314.2 L 825.0 246.9 L 948.0 215.8" fill="none" stroke="#0F766E" stroke-width="2.1" stroke-dasharray="4 3"/>
+  <circle cx="702.0" cy="314.2" r="3.4" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+  <circle cx="825.0" cy="246.9" r="3.4" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+  <circle cx="948.0" cy="215.8" r="3.4" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+  <text x="955.0" y="208.8" class="sans" font-size="9.2" font-weight="600" fill="#0F766E">128n Graph</text>
+  <text x="955.0" y="218.8" class="mono" font-size="8.6" fill="#64748B">4.14 ms</text>
+  <path d="M 702.0 314.8 L 825.0 249.5 L 948.0 217.3" fill="none" stroke="#0F766E" stroke-width="2.1"/>
+  <circle cx="702.0" cy="314.8" r="3.4" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+  <circle cx="825.0" cy="249.5" r="3.4" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+  <circle cx="948.0" cy="217.3" r="3.4" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+  <text x="955.0" y="236.3" class="sans" font-size="9.2" font-weight="600" fill="#0F766E">4b Graph</text>
+  <text x="955.0" y="246.3" class="mono" font-size="8.6" fill="#64748B">4.01 ms</text>
+  <path d="M 702.0 367.6 L 825.0 306.4 L 948.0 275.3" fill="none" stroke="#D94E2A" stroke-width="2.1" stroke-dasharray="4 3"/>
+  <circle cx="702.0" cy="367.6" r="3.4" fill="#FFFFFF" stroke="#D94E2A" stroke-width="2"/>
+  <circle cx="825.0" cy="306.4" r="3.4" fill="#FFFFFF" stroke="#D94E2A" stroke-width="2"/>
+  <circle cx="948.0" cy="275.3" r="3.4" fill="#FFFFFF" stroke="#D94E2A" stroke-width="2"/>
+  <text x="955.0" y="276.3" class="sans" font-size="9.2" font-weight="600" fill="#D94E2A">128n Triton</text>
+  <text x="955.0" y="286.3" class="mono" font-size="8.6" fill="#64748B">1.11 ms</text>
+  <path d="M 702.0 416.1 L 825.0 357.7 L 948.0 327.2" fill="none" stroke="#D94E2A" stroke-width="2.1"/>
+  <circle cx="702.0" cy="416.1" r="3.4" fill="#FFFFFF" stroke="#D94E2A" stroke-width="2"/>
+  <circle cx="825.0" cy="357.7" r="3.4" fill="#FFFFFF" stroke="#D94E2A" stroke-width="2"/>
+  <circle cx="948.0" cy="327.2" r="3.4" fill="#FFFFFF" stroke="#D94E2A" stroke-width="2"/>
+  <text x="955.0" y="332.2" class="sans" font-size="9.2" font-weight="600" fill="#D94E2A">4b Triton</text>
+  <text x="955.0" y="342.2" class="mono" font-size="8.6" fill="#64748B">0.35 ms</text>
+  <line x1="668" y1="487" x2="688" y2="487" stroke="#64748B" stroke-width="2"/>
+  <text x="693" y="490" class="sans caption">Solid: 4-bit adder (N=29)</text>
+  <line x1="836" y1="487" x2="856" y2="487" stroke="#64748B" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="861" y="490" class="sans caption">Dashed: 128-node DAG</text>
+  <text x="40" y="531" class="sans caption">Source: artifacts/benchmark_results.json  ·  PyTorch 2.9.0+cu128  ·  Triton 3.5.0  ·  Spills: N=29 (0), N=57 (2), N=70 (0), N=128 (10).</text>
+  <text x="40" y="547" class="sans caption">Honest note: B=1 persistent Triton launches grid=(1,) (1/70 SMs) for minimum single-circuit latency; all tiers use pre-resident CUDA tensors (excluding compile/H2D).</text>
+</svg>

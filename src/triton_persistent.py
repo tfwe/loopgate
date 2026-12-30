@@ -6,7 +6,8 @@ Designed for consumer Blackwell (`sm_120`, RTX 5070 Ti):
   or cross-CTA spin-barriers).
 - Executes all `R` shared-block iterations inside a single `@triton.jit` kernel
   launch with `grid=(B,)`, keeping hidden states resident on-chip and using FP32
-  accumulation for `QK^T * attn_scale` and softmax.
+  softmax with TF32 matmuls (`tf32x3` on `W2` and optional embed/out), exact
+  discrete outputs, and `CH_VAL` drift `< 1e-3`.
 
 Forward semantics (matching `src/runner.py` exactly):
     h = x @ W_embed.T                      (identity by default)
@@ -300,7 +301,7 @@ def _persistent_looped_transformer_kernel(
         k = tl.dot(h, wk_t, input_precision="tf32")
         v = tl.dot(h, wv_t, input_precision="tf32")
 
-        # Head 0: FP32 QK^T * attn_scale + numerically stable FP32 softmax.
+        # Head 0: TF32 QK^T * attn_scale + numerically stable FP32 softmax.
         q0 = tl.where(head0_mask, q, 0.0)
         k0 = tl.where(head0_mask, k, 0.0)
         v0 = tl.where(head0_mask, v, 0.0)
@@ -311,7 +312,7 @@ def _persistent_looped_transformer_kernel(
         p0 = p0 / tl.sum(p0, axis=1)[:, None]
         ctx0 = tl.dot(p0, v0, input_precision="tf32")
 
-        # Head 1: FP32 QK^T * attn_scale + numerically stable FP32 softmax.
+        # Head 1: TF32 QK^T * attn_scale + numerically stable FP32 softmax.
         q1 = tl.where(head1_mask, q, 0.0)
         k1 = tl.where(head1_mask, k, 0.0)
         v1 = tl.where(head1_mask, v, 0.0)
@@ -333,7 +334,7 @@ def _persistent_looped_transformer_kernel(
 
         # ReLU FFN residual block: h = h + W2 @ ReLU(W1 @ h + b1).
         # W2 uses tf32x3 (full IEEE FP32 mantissa on Tensor Cores) so ReLU pair
-        # differences preserve exact FP32 precision (< 1e-5 drift).
+        # differences preserve exact discrete outputs (CH_VAL drift < 1e-3).
         w1_t = tl.load(
             W1_ptr + offs_f[None, :] * D_MODEL_C + offs_d[:, None],
             mask=d_mask[:, None],

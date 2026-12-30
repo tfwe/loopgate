@@ -773,6 +773,14 @@ export class LoopgateEngine {
         return engine;
       }
       const device = await adapter.requestDevice();
+      if (device.lost && typeof device.lost.then === 'function') {
+        device.lost.then((info) => {
+          const msg = info && info.message
+            ? `WebGPU device lost (${info.reason || 'unknown'}): ${info.message}`
+            : `WebGPU device lost (${(info && info.reason) || 'unknown'})`;
+          engine._handleDeviceLost(msg);
+        });
+      }
       const module = device.createShaderModule({ label: 'loopgate-f32', code: shaderCode });
 
       if (typeof module.getCompilationInfo === 'function') {
@@ -807,6 +815,22 @@ export class LoopgateEngine {
       engine.backend = 'js-f32';
     }
     return engine;
+  }
+
+  _handleDeviceLost(reason) {
+    if (this.weightsBuf) {
+      try {
+        this.weightsBuf.destroy();
+      } catch (_err) {
+        // Ignore teardown errors on an already-lost device.
+      }
+    }
+    this.device = null;
+    this.pipeline = null;
+    this.weightsBuf = null;
+    this.webgpuAvailable = false;
+    this.backend = 'js-f32';
+    this.fallbackReason = reason || 'WebGPU device lost';
   }
 
   async runSteps(x, numNodes, numSteps, opts = {}) {
@@ -846,135 +870,156 @@ export class LoopgateEngine {
     const stateStride = alignTo(stateBytes, 256);
     const attnStride = alignTo(attnBytes, 256);
 
-    const stateA = device.createBuffer({
-      size: alignTo(stateBytes, 16),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
-    });
-    const stateB = device.createBuffer({
-      size: alignTo(stateBytes, 16),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
-    });
-    const attnBuf = device.createBuffer({
-      size: alignTo(attnBytes, 16),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
-    });
-    const traceReadBuf = device.createBuffer({
-      size: stateStride * numSteps,
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
-    const attnReadBuf = device.createBuffer({
-      size: attnStride * numSteps,
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
-
-    // Allocate one 32-byte uniform buffer per step so a single CommandEncoder can run all R steps.
+    let stateA = null;
+    let stateB = null;
+    let attnBuf = null;
+    let traceReadBuf = null;
+    let attnReadBuf = null;
     const paramsBufs = [];
-    const bindGroups = [];
-    const layout = this.pipeline.getBindGroupLayout(0);
 
-    device.queue.writeBuffer(stateA, 0, h0);
+    const cleanupBuffers = () => {
+      for (const buf of [stateA, stateB, attnBuf, traceReadBuf, attnReadBuf, ...paramsBufs]) {
+        if (!buf) continue;
+        try {
+          buf.destroy();
+        } catch (_err) {
+          // Ignore destroy errors after device loss.
+        }
+      }
+    };
 
-    const encoder = device.createCommandEncoder({ label: 'loopgate-run' });
-    const t0 = performance.now();
-
-    for (let s = 0; s < numSteps; s += 1) {
-      const inBuf = s % 2 === 0 ? stateA : stateB;
-      const outBuf = s % 2 === 0 ? stateB : stateA;
-
-      const paramData = new ArrayBuffer(32);
-      const u32 = new Uint32Array(paramData);
-      const f32 = new Float32Array(paramData);
-      u32[0] = numNodes >>> 0;
-      u32[1] = s >>> 0;
-      u32[2] = noiseSeed >>> 0;
-      u32[3] = fp16Sim ? 1 : 0;
-      f32[4] = attnScale;
-      f32[5] = noiseSigma;
-      u32[6] = 0;
-      u32[7] = 0;
-
-      const pBuf = device.createBuffer({
-        size: 32,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    try {
+      stateA = device.createBuffer({
+        size: alignTo(stateBytes, 16),
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
       });
-      device.queue.writeBuffer(pBuf, 0, paramData);
-      paramsBufs.push(pBuf);
-
-      const bg = device.createBindGroup({
-        layout,
-        entries: [
-          { binding: 0, resource: { buffer: pBuf } },
-          { binding: 1, resource: { buffer: this.weightsBuf } },
-          { binding: 2, resource: { buffer: inBuf } },
-          { binding: 3, resource: { buffer: outBuf } },
-          { binding: 4, resource: { buffer: attnBuf } },
-        ],
+      stateB = device.createBuffer({
+        size: alignTo(stateBytes, 16),
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
       });
-      bindGroups.push(bg);
+      attnBuf = device.createBuffer({
+        size: alignTo(attnBytes, 16),
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      traceReadBuf = device.createBuffer({
+        size: stateStride * numSteps,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+      attnReadBuf = device.createBuffer({
+        size: attnStride * numSteps,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
 
-      const pass = encoder.beginComputePass({ label: `loopgate-step-${s}` });
-      pass.setPipeline(this.pipeline);
-      pass.setBindGroup(0, bg);
-      pass.dispatchWorkgroups(1, 1, 1);
-      pass.end();
+      // Allocate one 32-byte uniform buffer per step so a single CommandEncoder can run all R steps.
+      const layout = this.pipeline.getBindGroupLayout(0);
 
-      encoder.copyBufferToBuffer(outBuf, 0, traceReadBuf, s * stateStride, stateBytes);
-      encoder.copyBufferToBuffer(attnBuf, 0, attnReadBuf, s * attnStride, attnBytes);
-    }
+      device.queue.writeBuffer(stateA, 0, h0);
 
-    device.queue.submit([encoder.finish()]);
-    await device.queue.onSubmittedWorkDone();
-    const computeMs = performance.now() - t0;
+      const encoder = device.createCommandEncoder({ label: 'loopgate-run' });
+      const t0 = performance.now();
 
-    await Promise.all([
-      traceReadBuf.mapAsync(GPUMapMode.READ),
-      attnReadBuf.mapAsync(GPUMapMode.READ),
-    ]);
+      for (let s = 0; s < numSteps; s += 1) {
+        const inBuf = s % 2 === 0 ? stateA : stateB;
+        const outBuf = s % 2 === 0 ? stateB : stateA;
 
-    const traceMapped = new Uint8Array(traceReadBuf.getMappedRange());
-    const attnMapped = new Uint8Array(attnReadBuf.getMappedRange());
+        const paramData = new ArrayBuffer(32);
+        const u32 = new Uint32Array(paramData);
+        const f32 = new Float32Array(paramData);
+        u32[0] = numNodes >>> 0;
+        u32[1] = s >>> 0;
+        u32[2] = noiseSeed >>> 0;
+        u32[3] = fp16Sim ? 1 : 0;
+        f32[4] = attnScale;
+        f32[5] = noiseSigma;
+        u32[6] = 0;
+        u32[7] = 0;
 
-    const trace = [new Float32Array(h0)];
-    const attnTrace = [];
-    const stepMargins = [];
-    let minTauMargin = Number.POSITIVE_INFINITY;
+        const pBuf = device.createBuffer({
+          size: 32,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        device.queue.writeBuffer(pBuf, 0, paramData);
+        paramsBufs.push(pBuf);
 
-    for (let s = 0; s < numSteps; s += 1) {
-      const hSlice = traceMapped.slice(s * stateStride, s * stateStride + stateBytes);
-      const aSlice = attnMapped.slice(s * attnStride, s * attnStride + attnBytes);
-      const hArr = new Float32Array(hSlice.buffer);
-      const aArr = new Float32Array(aSlice.buffer);
-      const m = computeTauMargins(trace[s], aArr, numNodes, this.weights, {
+        const bg = device.createBindGroup({
+          layout,
+          entries: [
+            { binding: 0, resource: { buffer: pBuf } },
+            { binding: 1, resource: { buffer: this.weightsBuf } },
+            { binding: 2, resource: { buffer: inBuf } },
+            { binding: 3, resource: { buffer: outBuf } },
+            { binding: 4, resource: { buffer: attnBuf } },
+          ],
+        });
+
+        const pass = encoder.beginComputePass({ label: `loopgate-step-${s}` });
+        pass.setPipeline(this.pipeline);
+        pass.setBindGroup(0, bg);
+        pass.dispatchWorkgroups(1, 1, 1);
+        pass.end();
+
+        encoder.copyBufferToBuffer(outBuf, 0, traceReadBuf, s * stateStride, stateBytes);
+        encoder.copyBufferToBuffer(attnBuf, 0, attnReadBuf, s * attnStride, attnBytes);
+      }
+
+      device.queue.submit([encoder.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      const computeMs = performance.now() - t0;
+
+      await Promise.all([
+        traceReadBuf.mapAsync(GPUMapMode.READ),
+        attnReadBuf.mapAsync(GPUMapMode.READ),
+      ]);
+
+      const traceMapped = new Uint8Array(traceReadBuf.getMappedRange());
+      const attnMapped = new Uint8Array(attnReadBuf.getMappedRange());
+
+      const trace = [new Float32Array(h0)];
+      const attnTrace = [];
+      const stepMargins = [];
+      let minTauMargin = Number.POSITIVE_INFINITY;
+
+      for (let s = 0; s < numSteps; s += 1) {
+        const hSlice = traceMapped.slice(s * stateStride, s * stateStride + stateBytes);
+        const aSlice = attnMapped.slice(s * attnStride, s * attnStride + attnBytes);
+        const hArr = new Float32Array(hSlice.buffer);
+        const aArr = new Float32Array(aSlice.buffer);
+        const m = computeTauMargins(trace[s], aArr, numNodes, this.weights, {
+          noiseSigma,
+          noiseSeed,
+          fp16Sim,
+        });
+        trace.push(hArr);
+        attnTrace.push(aArr);
+        stepMargins.push(m);
+        if (m.minMargin < minTauMargin) minTauMargin = m.minMargin;
+      }
+
+      traceReadBuf.unmap();
+      attnReadBuf.unmap();
+
+      const y = applyLinear(trace[numSteps], numNodes, this.weights.w_out, D_OUT, D_MODEL);
+
+      return {
+        y,
+        trace,
+        attnTrace,
+        stepMargins,
+        minTauMargin,
+        computeMs,
+        backend: 'webgpu-f32',
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this._handleDeviceLost(`WebGPU execution failed: ${reason}`);
+      return runJS(x, numNodes, this.weights, numSteps, {
+        attnScale,
         noiseSigma,
         noiseSeed,
         fp16Sim,
       });
-      trace.push(hArr);
-      attnTrace.push(aArr);
-      stepMargins.push(m);
-      if (m.minMargin < minTauMargin) minTauMargin = m.minMargin;
+    } finally {
+      cleanupBuffers();
     }
-
-    traceReadBuf.unmap();
-    attnReadBuf.unmap();
-
-    stateA.destroy();
-    stateB.destroy();
-    attnBuf.destroy();
-    traceReadBuf.destroy();
-    attnReadBuf.destroy();
-    for (const pb of paramsBufs) pb.destroy();
-
-    const y = applyLinear(trace[numSteps], numNodes, this.weights.w_out, D_OUT, D_MODEL);
-
-    return {
-      y,
-      trace,
-      attnTrace,
-      stepMargins,
-      minTauMargin,
-      computeMs,
-      backend: 'webgpu-f32',
-    };
   }
 }
