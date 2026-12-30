@@ -31,9 +31,9 @@ This is a **systems and numerical-engineering showcase**, not a claim about how 
 
 ## Demo
 
-![loopgate 15-second live visualizer demo: Turing-complete Rule 110 fractal and noise collapse, 8-bit Fibonacci state machine, and live custom logic DSL compiler](artifacts/demo/loopgate_demo.gif)
+![loopgate 15-second live visualizer demo: Rule 110 fractal, live surgical weight-space ablation (XOR to OR and scratch explosion), 8-bit Fibonacci state machine, and custom logic DSL compiler](artifacts/demo/loopgate_demo.gif)
 
-*15-second capture of the zero-backend visualizer (`web/`) running on the exact same frozen 33.4 KB weights: **0–5.5s** Turing-complete 24-cell Rule 110 (`120` nodes) evolving `g0 → g28`, melting under Gaussian weight noise (`σ: 0.000 → 0.008`), and snapping back cleanly; **5.5–10s** clocked 8-bit Fibonacci machine counting `0 → 1 → 1 → 2 → 3 → 5 → 8 → 13 → 21 → 34 → 55 → 89 → 144 → 233`; **10–15s** live Custom DSL compiling a 2-bit multiplier (`3 × 3 = 9`) into tokens with live Head 1 / Head 2 attention routing arcs.*
+*15-second capture of the zero-backend visualizer (`web/`) running on the exact same frozen 33.4 KB weights: **0–4s** Turing-complete 24-cell Rule 110 (`120` nodes) evolving `g0 → g28` on all `146` looped-block weights; **4–8s** live surgical ablation via the 60s Tour — muting `XOR_and` (`-10` weights, degrading `XOR → OR` live with `40 / 120` mismatches), muting `wipe_scratch_a` (`-4` weights, causing residual scratch explosion), and restoring `146 / 146` weights; **8–11.5s** clocked 8-bit Fibonacci machine counting `0 → 233`; **11.5–15s** live Custom DSL compiling a 2-bit multiplier (`3 × 3 = 9`) with Head 1 / Head 2 attention arcs. Try the live ablation deep link directly: [`#circuit=rule110_24&ablate=gate_XOR_and`](https://carloflores.com/loopgate/#circuit=rule110_24&ablate=gate_XOR_and).*
 
 ---
 
@@ -184,6 +184,21 @@ Suites evaluated at each circuit's combinational depth:
 | **Multiplicative** `W · (1 + N(0, σ²))` | `fuzzed_dags` (d≤7) | `0.005` | `0.010` | `0.030` |
 
 **Why additive vs multiplicative diverge by 2×–5×:** The compiled weights are **`97.29%` sparse** (`8,126` exact zeros out of `8,352` parameters). Multiplicative noise `W · (1 + ε)` leaves every structural zero identically zero, while additive noise `W + ε` fills all `8,126` zeros with dense Gaussian cross-talk across channels and recurrent steps.
+
+### Analytic 146 Weights vs. Gradient Descent (`AdamW`)
+
+Does standard gradient descent recover this same universal circuit interpreter on the **exact same `8,352`-parameter architecture** (`5,152` trainable looped-block parameters, fixed identity `w_embed`/`w_out`)? [`scripts/bench_sgd_vs_analytic.py`](scripts/bench_sgd_vs_analytic.py) trains two `AdamW` regimes for `2,000` steps (`batch_size=128`, cosine LR, all-node `CH_VAL` MSE over `8` recurrent steps) on `2,048` seeded DAGs (`≤ 32` nodes) on an RTX 5070 Ti (`12.1–12.4 s` per run) and evaluates on held-out in-distribution DAGs plus deeper out-of-distribution circuits:
+
+![Analytic 146 weights vs. 2,000 steps of AdamW from random init and noisy analytic init](artifacts/charts/sgd_vs_analytic.svg)
+
+| Regime (Same 8,352-Param Architecture) | Training Steps | Nonzero Block Weights | Fuzzed DAGs (ID, depth ≤ 8) | 4-bit ALU (OOD, depth 11) | 8-bit Adder (OOD, depth 17) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Analytic Weight-Space ISA (`weights.bin`)** | `0` | **`146`** | **`100.0%`** exact (`100.0%` bit) | **`100.0%`** exact (`100.0%` bit) | **`100.0%`** exact (`100.0%` bit) |
+| **`AdamW` from `analytic + N(0, 0.015²)`** | `2,000` (`12.1s`) | `5,152` dense | **`99.0%`** exact (`99.7%` bit) | `3.1%` exact (`54.4%` bit) | `0.0%` exact (`50.5%` bit) |
+| **`AdamW` from random init (`scratch`)** | `2,000` (`12.4s`) | `5,152` dense | `20.8%` exact (`56.6%` bit) | `3.1%` exact (`57.5%` bit) | `0.0%` exact (`43.6%` bit) |
+
+- **From scratch (`sgd_scratch`):** `AdamW` stalls near chance (`20.8%` exact on held-out DAGs, `0.0%` on 8-bit Adder) because learning sharp bipolar pointer dereferencing and exact residual-stream register erasure jointly through an 8-step unrolled recurrence is an ill-conditioned optimization landscape.
+- **From perturbed analytic init (`sgd_noisy_recovery`):** Even when initialized right next to the exact solution (`σ = 0.015`, where step-0 exactness is `38.5%` on DAGs and `17.2%` on 4-bit ALU), `AdamW` recovers **`99.0%`** exact accuracy on in-distribution depth-≤8 DAGs — **yet collapses on deeper OOD circuits** (`3.1%` on 4-bit ALU at depth 11, `0.0%` on 8-bit Adder at depth 17). Dense gradient updates overfit the 8-step training horizon and leave small nonzero drift across the `5,006` structurally zero weights that compounds across deeper recurrent loops. Reproduce with `python -m scripts.bench_sgd_vs_analytic` (`artifacts/sgd_vs_analytic.json`).
 
 ---
 

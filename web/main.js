@@ -135,6 +135,7 @@ function cacheDom() {
     'btn-step-prev', 'btn-play', 'btn-step-next', 'step-delta', 'step-scratch',
     'noise-reseed', 'noise-seed-val', 'noise-sigma', 'noise-sigma-val',
     'fp16-toggle', 'margin-value', 'margin-bar-fill', 'margin-meter', 'mismatch-banner',
+    'tour-bar', 'btn-share-link', 'btn-tour-dismiss',
     'isa-active-count', 'btn-isa-restore', 'ablation-presets', 'ablation-note', 'isa-list',
     'stage-circuit-name', 'stage-subtitle', 'view-mode-switch', 'backend-switch',
     'fallback-note', 'fib-tape',
@@ -1821,10 +1822,31 @@ function applyAblations() {
     state.engine.setWeights(ablated);
   }
   syncIsaPanelUI();
+  syncUrlHash();
   runSimulation();
 }
 
 function bindEvents() {
+  if (dom['tour-bar']) {
+    dom['tour-bar'].querySelectorAll('.tour-step[data-tour-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        runTourStep(Number(btn.dataset.tourStep));
+      });
+    });
+  }
+  if (dom['btn-share-link']) {
+    dom['btn-share-link'].addEventListener('click', () => {
+      copyShareLink();
+    });
+  }
+  if (dom['btn-tour-dismiss'] && dom['tour-bar']) {
+    dom['btn-tour-dismiss'].addEventListener('click', () => {
+      dom['tour-bar'].classList.add('hidden');
+    });
+  }
+  window.addEventListener('hashchange', () => {
+    applyHashState();
+  });
   dom['circuit-selector'].querySelectorAll('.seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.circuit;
@@ -1990,6 +2012,164 @@ function bindEvents() {
   });
 }
 
+
+const VALID_CIRCUIT_KEYS = new Set([
+  'rule110_24', 'fibonacci_8bit', 'custom', 'adder_4bit', 'alu_4bit', 'shift_register_4bit',
+]);
+const VALID_PRIM_IDS = new Set(WEIGHT_SPACE_ISA.map((p) => p.id));
+
+function buildShareHash() {
+  const params = new URLSearchParams();
+  if (state.circuitKey && state.circuitKey !== 'rule110_24') {
+    params.set('circuit', state.circuitKey);
+  }
+  if (state.mutedPrimitives.size > 0) {
+    params.set('ablate', Array.from(state.mutedPrimitives).sort().join(','));
+  }
+  if (state.noiseSigma > 0) {
+    params.set('sigma', state.noiseSigma.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''));
+  }
+  if (state.circuitKey === 'custom' && dom['custom-dsl-input'] && dom['custom-dsl-input'].value.trim()) {
+    params.set('dsl', dom['custom-dsl-input'].value.trim());
+  }
+  const str = params.toString();
+  return str ? `#${str}` : '';
+}
+
+function syncUrlHash() {
+  try {
+    const nextHash = buildShareHash();
+    const target = `${window.location.pathname}${window.location.search}${nextHash}`;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', target);
+    }
+  } catch {
+    // Ignore history API restrictions in sandboxed iframes
+  }
+}
+
+function setActiveTourButton(stepNum) {
+  if (!dom['tour-bar']) return;
+  dom['tour-bar'].querySelectorAll('.tour-step[data-tour-step]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.tourStep) === stepNum);
+  });
+}
+
+function runTourStep(stepNum) {
+  setActiveTourButton(stepNum);
+  if (stepNum === 1) {
+    state.mutedPrimitives.clear();
+    state.noiseSigma = 0;
+    if (dom['noise-sigma']) dom['noise-sigma'].value = '0';
+    if (dom['noise-sigma-val']) dom['noise-sigma-val'].textContent = '0.000';
+    if (state.artifacts && state.engine) {
+      state.ablatedNnz = 0;
+      state.engine.setWeights(state.artifacts.weights);
+      syncIsaPanelUI();
+    }
+    loadCircuit('rule110_24', { jumpToEnd: true });
+  } else if (stepNum === 2) {
+    state.noiseSigma = 0;
+    if (dom['noise-sigma']) dom['noise-sigma'].value = '0';
+    if (dom['noise-sigma-val']) dom['noise-sigma-val'].textContent = '0.000';
+    if (state.circuitKey !== 'rule110_24') {
+      loadCircuit('rule110_24', { jumpToEnd: true });
+    }
+    state.mutedPrimitives.clear();
+    state.mutedPrimitives.add('gate_XOR_and');
+    applyAblations();
+  } else if (stepNum === 3) {
+    state.mutedPrimitives.clear();
+    state.noiseSigma = 0;
+    if (dom['noise-sigma']) dom['noise-sigma'].value = '0';
+    if (dom['noise-sigma-val']) dom['noise-sigma-val'].textContent = '0.000';
+    if (state.artifacts && state.engine) {
+      state.ablatedNnz = 0;
+      state.engine.setWeights(state.artifacts.weights);
+      syncIsaPanelUI();
+    }
+    loadCircuit('custom', { jumpToEnd: true });
+  }
+  syncUrlHash();
+}
+
+function applyHashState() {
+  const raw = (window.location.hash || '').replace(/^#/, '');
+  if (!raw) {
+    loadCircuit('rule110_24', { jumpToEnd: true });
+    setActiveTourButton(1);
+    return;
+  }
+  const params = new URLSearchParams(raw);
+  const cKey = params.get('circuit');
+  const ablateRaw = params.get('ablate') || '';
+  const sigmaRaw = params.get('sigma');
+  const dslRaw = params.get('dsl');
+
+  // Apply noise sigma if provided
+  if (sigmaRaw !== null) {
+    const parsed = Number.parseFloat(sigmaRaw);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 0.1) {
+      state.noiseSigma = parsed;
+      if (dom['noise-sigma']) dom['noise-sigma'].value = String(parsed);
+      if (dom['noise-sigma-val']) dom['noise-sigma-val'].textContent = parsed.toFixed(3);
+    }
+  }
+
+  // Apply ablations if provided
+  state.mutedPrimitives.clear();
+  for (const tok of ablateRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+    if (VALID_PRIM_IDS.has(tok)) state.mutedPrimitives.add(tok);
+  }
+  if (state.artifacts && state.engine) {
+    if (state.mutedPrimitives.size === 0) {
+      state.ablatedNnz = 0;
+      state.engine.setWeights(state.artifacts.weights);
+    } else {
+      const ablated = buildAblatedWeights(state.artifacts.weights, state.mutedPrimitives);
+      state.ablatedNnz = ablated.ablatedNnz;
+      state.engine.setWeights(ablated);
+    }
+    syncIsaPanelUI();
+  }
+
+  const targetCircuit = cKey && VALID_CIRCUIT_KEYS.has(cKey) ? cKey : 'rule110_24';
+  if (targetCircuit === 'custom' && dslRaw && dom['custom-dsl-input']) {
+    dom['custom-dsl-input'].value = dslRaw;
+  }
+  loadCircuit(targetCircuit, { jumpToEnd: true });
+
+  if (targetCircuit === 'custom') {
+    setActiveTourButton(3);
+  } else if (state.mutedPrimitives.has('gate_XOR_and')) {
+    setActiveTourButton(2);
+  } else {
+    setActiveTourButton(1);
+  }
+}
+
+async function copyShareLink() {
+  syncUrlHash();
+  const url = `${window.location.origin}${window.location.pathname}${window.location.search}${buildShareHash()}`;
+  const btn = dom['btn-share-link'];
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+    }
+  } catch {
+    // Fallback: hash is already updated in window.location
+  }
+  if (btn) {
+    const prev = btn.textContent;
+    btn.textContent = 'Link Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = prev;
+      btn.classList.remove('copied');
+    }, 1600);
+  }
+}
+
 function resolveArtifactOpts() {
   const meta = document.querySelector('meta[name="loopgate-artifacts-base"]');
   if (!meta) return undefined;
@@ -2022,7 +2202,7 @@ async function init() {
     }
 
     dom['loading-overlay'].classList.add('hidden');
-    loadCircuit('rule110_24', { jumpToEnd: true });
+    applyHashState();
   } catch (err) {
     dom['loading-overlay'].textContent = `Load error: ${err instanceof Error ? err.message : String(err)}`;
     dom['tel-backend'].textContent = 'Error';

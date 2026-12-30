@@ -27,6 +27,7 @@ CHARTS_DIR = ARTIFACTS_DIR / "charts"
 BENCHMARK_JSON = ARTIFACTS_DIR / "benchmark_results.json"
 NOISE_JSON = ARTIFACTS_DIR / "noise_sweep.json"
 BATCH_JSON = ARTIFACTS_DIR / "batch_benchmark_results.json"
+SGD_JSON = ARTIFACTS_DIR / "sgd_vs_analytic.json"
 
 # Light editorial palette
 BG = "#FAF9F6"
@@ -901,10 +902,147 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
     return out
 
 
+
+
+def build_sgd_vs_analytic_chart(sgd: dict[str, Any]) -> list[str]:
+    """Build a 2-panel editorial chart comparing Analytic 146w vs AdamW (scratch & noisy recovery)."""
+    W, H = 960, 560
+    out = _svg_open(W, H, "Weight-Space Programming vs. Gradient Descent")
+
+    # Header
+    out.append(
+        '  <text x="40" y="34" class="sans kicker">WEIGHT-SPACE PROGRAMMING VS. GRADIENT DESCENT (SAME 8,352-PARAM ARCHITECTURE)</text>'
+    )
+    out.append(
+        '  <text x="40" y="64" class="sans title">AdamW recovers shallow DAGs from noise, but fails to generalize across loop depth</text>'
+    )
+    out.append(
+        '  <text x="40" y="86" class="sans subtitle">'
+        '2,000 AdamW steps on 2,048 seeded DAGs (5,152 trainable block params) vs. 146 analytic nonzero weights (0 training steps)'
+        '</text>'
+    )
+    out.append('  <line x1="40" y1="100" x2="920" y2="100" stroke="#CBD5E1" stroke-width="1"/>')
+
+    # Left panel: Training trajectory (step 0..2000)
+    lx, ly, lw, lh = 56, 134, 444, 344
+    out.append(f'  <rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="6" fill="{SURFACE}" stroke="{GRID}" stroke-width="1"/>')
+    out.append(f'  <text x="{lx + 16}" y="{ly + 24}" class="sans panel-title">A. Accuracy Trajectory over 2,000 AdamW Steps</text>')
+    out.append(f'  <text x="{lx + 16}" y="{ly + 41}" class="sans" font-size="10.5" fill="{MUTED}">Output exact-match (%) on held-out DAGs (ID) vs. 4-bit ALU (OOD depth 11)</text>')
+
+    px0, px1 = lx + 52, lx + lw - 24
+    py0, py1 = ly + 64, ly + lh - 42
+
+    def x_step(st: float) -> float:
+        return px0 + (st / 2000.0) * (px1 - px0)
+
+    def y_pct(pct: float) -> float:
+        return py1 - (pct / 100.0) * (py1 - py0)
+
+    # Gridlines & y-ticks
+    for pct in (0, 25, 50, 75, 100):
+        yy = y_pct(pct)
+        stroke = RULE if pct == 0 else GRID
+        out.append(f'  <line x1="{px0}" y1="{yy:.1f}" x2="{px1}" y2="{yy:.1f}" stroke="{stroke}" stroke-width="1"/>')
+        out.append(f'  <text x="{px0 - 8}" y="{yy + 3.5:.1f}" text-anchor="end" class="mono axis-label">{pct}%</text>')
+
+    for st in (0, 500, 1000, 1500, 2000):
+        xx = x_step(st)
+        out.append(f'  <line x1="{xx:.1f}" y1="{py1}" x2="{xx:.1f}" y2="{py1 + 4}" stroke="{RULE}" stroke-width="1"/>')
+        out.append(f'  <text x="{xx:.1f}" y="{py1 + 17}" text-anchor="middle" class="mono axis-label">{st}</text>')
+    out.append(f'  <text x="{(px0 + px1) / 2:.1f}" y="{py1 + 33}" text-anchor="middle" class="sans axis-label">AdamW training step (batch 128, depth-8 loop)</text>')
+
+    # Analytic 146w ceiling
+    y100 = y_pct(100.0)
+    out.append(f'  <line x1="{px0}" y1="{y100:.1f}" x2="{px1}" y2="{y100:.1f}" stroke="{TEAL}" stroke-width="1.6" stroke-dasharray="5,4"/>')
+    out.append(f'  <text x="{px1 - 4}" y="{y100 - 6:.1f}" text-anchor="end" class="sans" font-size="10" font-weight="600" fill="{TEAL}">Analytic 146w: 100.0% on all 3 suites (0 steps)</text>')
+
+    # Trajectories
+    def poly(traj: list[dict[str, Any]], suite: str, color: str, dash: str = "", sw: float = 2.2) -> None:
+        pts = " ".join(f"{x_step(pt['step']):.1f},{y_pct(pt['eval'][suite]['output_exact_pct']):.1f}" for pt in traj)
+        dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+        out.append(f'  <polyline points="{pts}" fill="none" stroke="{color}" stroke-width="{sw}"{dash_attr}/>')
+        for pt in traj:
+            cx, cy = x_step(pt["step"]), y_pct(pt["eval"][suite]["output_exact_pct"])
+            out.append(f'  <circle cx="{cx:.1f}" cy="{cy:.1f}" r="3.0" fill="{SURFACE}" stroke="{color}" stroke-width="1.8"/>')
+
+    noisy_traj = sgd["sgd_noisy_recovery"]["trajectory"]
+    scratch_traj = sgd["sgd_scratch"]["trajectory"]
+
+    poly(noisy_traj, "fuzzed_dags", TEAL, "", 2.4)
+    poly(noisy_traj, "alu_4bit", VERMILION, "4,3", 2.1)
+    poly(scratch_traj, "fuzzed_dags", SLATE_MID, "", 2.0)
+
+    # Inline curve annotations
+    last_noisy_dag = noisy_traj[-1]["eval"]["fuzzed_dags"]["output_exact_pct"]
+    last_noisy_alu = noisy_traj[-1]["eval"]["alu_4bit"]["output_exact_pct"]
+    last_scratch_dag = scratch_traj[-1]["eval"]["fuzzed_dags"]["output_exact_pct"]
+    out.append(f'  <text x="{px0 + 180}" y="{y_pct(84):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{TEAL}">Noisy init → Held-out DAGs ({last_noisy_dag:.1f}%)</text>')
+    out.append(f'  <text x="{px0 + 145}" y="{y_pct(26):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{SLATE_MID}">Random init → Held-out DAGs ({last_scratch_dag:.1f}%)</text>')
+    out.append(f'  <text x="{px0 + 155}" y="{y_pct(10):.1f}" class="sans" font-size="10.5" font-weight="600" fill="{VERMILION}">Noisy init → OOD 4-bit ALU ({last_noisy_alu:.1f}%)</text>')
+
+    # Right panel: Final Exact-Match Comparison across 3 Suites
+    rx, ry, rw, rh = 516, 134, 404, 344
+    out.append(f'  <rect x="{rx}" y="{ry}" width="{rw}" height="{rh}" rx="6" fill="{SURFACE}" stroke="{GRID}" stroke-width="1"/>')
+    out.append(f'  <text x="{rx + 16}" y="{ry + 24}" class="sans panel-title">B. Final Held-Out Exact-Match Accuracy (%)</text>')
+    out.append(f'  <text x="{rx + 16}" y="{ry + 41}" class="sans" font-size="10.5" fill="{MUTED}">All-output exact match across ID and deeper OOD circuits</text>')
+
+    # Legend in right panel
+    leg_y = ry + 62
+    for idx_l, (lbl, col) in enumerate([("Analytic 146w", TEAL), ("AdamW (noisy)", VERMILION), ("AdamW (scratch)", SLATE_MID)]):
+        lx_i = rx + 16 + idx_l * 126
+        out.append(f'  <rect x="{lx_i}" y="{leg_y - 8}" width="10" height="10" rx="2" fill="{col}"/>')
+        out.append(f'  <text x="{lx_i + 15}" y="{leg_y + 1}" class="sans" font-size="10" fill="{INK}">{lbl}</text>')
+
+    suites_meta = [
+        ("fuzzed_dags", "Fuzzed DAGs", "ID · depth ≤ 8 (n=96)"),
+        ("alu_4bit", "4-bit ALU", "OOD · depth 11 (n=64)"),
+        ("adder_8bit", "8-bit Adder", "OOD · depth 17 (n=64)"),
+    ]
+
+    bar_x0 = rx + 116
+    bar_max_w = rw - 170
+    row_y0 = ry + 92
+    row_gap = 82
+    bh = 16
+    bgap = 5
+
+    for idx_s, (key, label, sub) in enumerate(suites_meta):
+        gy = row_y0 + idx_s * row_gap
+        out.append(f'  <text x="{rx + 16}" y="{gy + 16}" class="sans" font-size="11.5" font-weight="600" fill="{INK}">{escape(label)}</text>')
+        out.append(f'  <text x="{rx + 16}" y="{gy + 31}" class="sans" font-size="9.5" fill="{MUTED}">{escape(sub)}</text>')
+
+        vals = [
+            (sgd["analytic_146"]["eval"][key]["output_exact_pct"], TEAL),
+            (sgd["sgd_noisy_recovery"]["final_eval"][key]["output_exact_pct"], VERMILION),
+            (sgd["sgd_scratch"]["final_eval"][key]["output_exact_pct"], SLATE_MID),
+        ]
+        for j, (v, col) in enumerate(vals):
+            yb = gy + j * (bh + bgap)
+            bw = max(2.0, (v / 100.0) * bar_max_w)
+            out.append(f'  <rect x="{bar_x0}" y="{yb}" width="{bar_max_w}" height="{bh}" rx="2" fill="#F1F5F9"/>')
+            out.append(f'  <rect x="{bar_x0}" y="{yb}" width="{bw:.1f}" height="{bh}" rx="2" fill="{col}"/>')
+            out.append(f'  <text x="{bar_x0 + bar_max_w + 6}" y="{yb + 12}" class="mono" font-size="10" font-weight="600" fill="{INK}">{v:.1f}%</text>')
+
+    # Footer
+    out.append(
+        '  <text x="40" y="514" class="sans caption">'
+        'Source: artifacts/sgd_vs_analytic.json  ·  Trained on RTX 5070 Ti (CUDA 12.8) with AdamW (batch 128, cosine LR, all-node CH_VAL MSE).'
+        '</text>'
+    )
+    out.append(
+        '  <text x="40" y="532" class="sans caption">'
+        'Takeaway: Dense SGD overfits the 8-step training horizon; small nonzero drift across 5,152 parameters compounds over 11–17 recurrent loop steps.'
+        '</text>'
+    )
+    out.append("</svg>")
+    return out
+
+
 def generate_all(
     benchmark_path: Path = BENCHMARK_JSON,
     noise_path: Path = NOISE_JSON,
     batch_path: Path = BATCH_JSON,
+    sgd_path: Path = SGD_JSON,
     charts_dir: Path = CHARTS_DIR,
 ) -> tuple[Path, ...]:
     bench = json.loads(benchmark_path.read_text(encoding="utf-8"))
@@ -926,6 +1064,13 @@ def generate_all(
         _validate_and_write_svg(batch_svg_path, build_batch_throughput_chart(batch_bench))
         print(f"Wrote {batch_svg_path}")
         written.append(batch_svg_path)
+
+    if sgd_path.is_file():
+        sgd_data = json.loads(sgd_path.read_text(encoding="utf-8"))
+        sgd_svg_path = charts_dir / "sgd_vs_analytic.svg"
+        _validate_and_write_svg(sgd_svg_path, build_sgd_vs_analytic_chart(sgd_data))
+        print(f"Wrote {sgd_svg_path}")
+        written.append(sgd_svg_path)
 
     return tuple(written)
 
