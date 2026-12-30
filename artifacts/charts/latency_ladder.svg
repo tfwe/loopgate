@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 565" width="1060" height="565" role="img" aria-label="Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.4× vs TF32)">
-  <title>Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.4× vs TF32)</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 565" width="1060" height="565" role="img" aria-label="Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.45× vs TF32)">
+  <title>Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.45× vs TF32)</title>
   <style>
     .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
     .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
@@ -17,7 +17,7 @@
   </style>
   <rect x="0" y="0" width="1060" height="565" fill="#FAF9F6"/>
   <rect x="40" y="22" width="36" height="3" fill="#D94E2A"/>
-  <text x="40" y="50" class="sans title">Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.4× vs TF32)</text>
+  <text x="40" y="50" class="sans title">Single-Launch Persistent Triton Beats CUDA Graphs by up to 12.4× (11.45× vs TF32)</text>
   <text x="40" y="70" class="sans subtitle">RTX 5070 Ti (sm_120, 70 SMs)  ·  8,352 params (32.6 KiB FP32)  ·  B=1 single-CTA  ·  triton.testing.do_bench median latency</text>
   <rect x="40.0" y="86.5" width="11" height="9" rx="1.5" fill="#CBD5E1"/>
   <text x="56.0" y="95.0" class="sans legend">PyTorch eager (FP32)</text>

@@ -150,7 +150,7 @@ def build_latency_chart(bench: dict[str, Any]) -> list[str]:
     width, height = 1060, 565
     title = (
         f"Single-Launch Persistent Triton Beats CUDA Graphs by up to {max_vs_fp32:.1f}\u00d7"
-        f" ({max_vs_tf32:.1f}\u00d7 vs TF32)"
+        f" ({max_vs_tf32:.2f}\u00d7 vs TF32)"
     )
     subtitle = (
         f"{gpu_short} ({cc}, {sm_count} SMs)  \u00b7  {params:,} params ({params * 4 / 1024:.1f} KiB FP32)"
@@ -914,7 +914,7 @@ def build_sgd_vs_analytic_chart(sgd: dict[str, Any]) -> list[str]:
         '  <text x="40" y="34" class="sans kicker">WEIGHT-SPACE PROGRAMMING VS. GRADIENT DESCENT (SAME 8,352-PARAM ARCHITECTURE)</text>'
     )
     out.append(
-        '  <text x="40" y="64" class="sans title">AdamW recovers shallow DAGs from noise, but fails to generalize across loop depth</text>'
+        '  <text x="40" y="64" class="sans title">Off-the-shelf AdamW recovers depth ≤11 from noise, then collapses at 2× loop horizon</text>'
     )
     out.append(
         '  <text x="40" y="86" class="sans subtitle">'

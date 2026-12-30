@@ -31,7 +31,7 @@ import { CUSTOM_PRESETS, LogicCompileError, compileLogicDSL } from './compiler.j
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OP_NAMES = ['ADD', 'AND', 'OR', 'XOR'];
 const CIRCUIT_TITLES = {
-  rule110_24: 'Rule 110 (24-cell Turing-Complete CA)',
+  rule110_24: 'Rule 110 (24-cell periodic ring)',
   fibonacci_8bit: '8-bit Fibonacci State Machine (0 → 233)',
   custom: 'Custom Logic Compiler (Same 33.4 KB Weights)',
   adder_4bit: '4-bit Ripple-Carry Adder',

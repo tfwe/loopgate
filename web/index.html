@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>loopgate — Universal 33.4 KB Looped Transformer Computer (WebGPU)</title>
+  <title>loopgate — Externally Clocked 33.4 KB Looped-Transformer Computer (WebGPU)</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -131,6 +131,29 @@
         </div>
       </section>
 
+      <!-- Weight-Space ISA & Surgical Ablation Lab -->
+      <section class="panel" aria-labelledby="isa-heading">
+        <div class="panel-header">
+          <h2 id="isa-heading">Weight-Space ISA</h2>
+          <div class="isa-header-meta">
+            <span class="mono badge badge-ok" id="isa-active-count">146 / 146</span>
+            <button type="button" class="link-btn mono" id="btn-isa-restore" title="Restore all 146 looped-block weights">restore</button>
+          </div>
+        </div>
+
+        <div class="chip-row" id="ablation-presets" aria-label="Surgical ablation presets">
+          <button type="button" class="chip active" data-ablate="">Clean</button>
+          <button type="button" class="chip" data-ablate="gate_XOR_and">XOR &rarr; OR</button>
+          <button type="button" class="chip" data-ablate="wipe_scratch_a">Scratch Explode</button>
+          <button type="button" class="chip" data-ablate="gate_DFF_hold">DFF Amnesia</button>
+        </div>
+
+        <p class="ablation-note" id="ablation-note">
+          All 146 looped-block weights active (226 incl. I/O). Click any primitive below to surgically mute it live.
+        </p>
+
+        <div class="isa-list" id="isa-list" role="list" aria-label="Weight-space ISA primitives"></div>
+      </section>
       <!-- Precision & Noise-Collapse Lab -->
       <section class="panel" aria-labelledby="noise-heading">
         <div class="panel-header">
@@ -180,35 +203,12 @@
         </div>
       </section>
 
-      <!-- Weight-Space ISA & Surgical Ablation Lab -->
-      <section class="panel" aria-labelledby="isa-heading">
-        <div class="panel-header">
-          <h2 id="isa-heading">Weight-Space ISA</h2>
-          <div class="isa-header-meta">
-            <span class="mono badge badge-ok" id="isa-active-count">146 / 146</span>
-            <button type="button" class="link-btn mono" id="btn-isa-restore" title="Restore all 146 looped-block weights">restore</button>
-          </div>
-        </div>
-
-        <div class="chip-row" id="ablation-presets" aria-label="Surgical ablation presets">
-          <button type="button" class="chip active" data-ablate="">Clean</button>
-          <button type="button" class="chip" data-ablate="gate_XOR_and">XOR &rarr; OR</button>
-          <button type="button" class="chip" data-ablate="wipe_scratch_a">Scratch Explode</button>
-          <button type="button" class="chip" data-ablate="gate_DFF_hold">DFF Amnesia</button>
-        </div>
-
-        <p class="ablation-note" id="ablation-note">
-          All 146 looped-block weights active (226 incl. I/O). Click any primitive below to surgically mute it live.
-        </p>
-
-        <div class="isa-list" id="isa-list" role="list" aria-label="Weight-space ISA primitives"></div>
-      </section>
     </aside>
 
     <section class="canvas-stage" aria-label="Interactive circuit activation graph">
       <div class="stage-header">
         <div class="stage-title">
-          <h2 id="stage-circuit-name">Rule 110 (24-cell Turing-Complete CA)</h2>
+          <h2 id="stage-circuit-name">Rule 110 (24-cell periodic ring)</h2>
           <p id="stage-subtitle">Same frozen 33.4 KB weights. Click row 0 cells to flip initial seeds, scrub generations, or drag &sigma; to melt the fractal.</p>
         </div>
 
@@ -229,8 +229,8 @@
         <span class="legend-item"><i class="swatch swatch-low"></i>val = 0</span>
         <span class="legend-item"><i class="swatch swatch-drift"></i>analog drift (0.2–0.8)</span>
         <span class="legend-item"><i class="swatch swatch-high"></i>val = 1</span>
-        <span class="legend-item"><i class="line-swatch line-h1"></i>Head 1 (fanin_a)</span>
-        <span class="legend-item"><i class="line-swatch line-h2"></i>Head 2 (fanin_b)</span>
+        <span class="legend-item"><i class="line-swatch line-h1"></i>Head 0 (fanin_a)</span>
+        <span class="legend-item"><i class="line-swatch line-h2"></i>Head 1 (fanin_b)</span>
         <span class="legend-item"><i class="ring-swatch ring-wave"></i>wave pulse</span>
         <span class="legend-item"><i class="ring-swatch ring-err"></i>oracle mismatch</span>
       </div>
@@ -265,7 +265,7 @@
 
       <footer class="inspector" id="node-inspector" aria-live="polite">
         <div class="inspector-empty" id="inspector-empty">
-          Hover or click a gate node or Rule 110 cell to inspect live channel values, <code>&tau;(z)</code> margin, and Head 1 / Head 2 softmax routing.
+          Hover or click a gate node or Rule 110 cell to inspect live channel values, <code>&tau;(z)</code> margin, and Head 0 / Head 1 softmax routing.
         </div>
         <div class="inspector-grid hidden" id="inspector-detail">
           <div class="insp-cell insp-id">
