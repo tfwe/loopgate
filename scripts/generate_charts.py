@@ -398,6 +398,18 @@ def build_latency_chart(bench: dict[str, Any]) -> list[str]:
     return out
 
 
+def _fmt_pct(pct: float) -> str:
+    if abs(pct - round(pct)) < 1e-6:
+        return f"{pct:.0f}%"
+    return f"{pct:.1f}%"
+
+
+def _fmt_sigma_range(lo: float, hi: float) -> str:
+    if abs(hi - lo) < 1e-12:
+        return _fmt_sigma(lo)
+    return f"{_fmt_sigma(lo)}\u2013{_fmt_sigma(hi)}"
+
+
 def build_noise_chart(noise: dict[str, Any]) -> list[str]:
     suites_meta = noise["suites"]
     precision = noise["precision_sweep"]
@@ -405,12 +417,26 @@ def build_noise_chart(noise: dict[str, Any]) -> list[str]:
     summary = noise["collapse_summary"]
     total_cases = sum(int(s["total_cases"]) for s in suites_meta.values())
 
+    def _config_exact_pct(config_name: str) -> float:
+        weighted_sum = 0.0
+        case_sum = 0
+        for suite_rows in precision.values():
+            for row in suite_rows:
+                if row["config"] == config_name:
+                    cases = int(row["total_cases"])
+                    weighted_sum += float(row["output_exact_acc"]) * 100.0 * cases
+                    case_sum += cases
+                    break
+        if case_sum == 0:
+            raise KeyError(f"Missing precision_sweep config: {config_name!r}")
+        return weighted_sum / case_sum
+
     # Verify precision headline strictly from JSON
-    all_native_exact = all(
-        row["output_exact_acc"] == 1.0 and row["all_nodes_exact_acc"] == 1.0
-        for s_rows in precision.values()
-        for row in s_rows
-    )
+    fp64_pct = _config_exact_pct("fp64")
+    fp32_pct = _config_exact_pct("fp32")
+    bf16_pct = _config_exact_pct("bf16_native_attn")
+    fp16_pct = _config_exact_pct("fp16_native_attn")
+    low_prec_pct = min(fp16_pct, bf16_pct)
     worst_val_err = max(
         float(row["worst_max_val_err"])
         for s_rows in precision.values()
@@ -418,24 +444,26 @@ def build_noise_chart(noise: dict[str, Any]) -> list[str]:
         if row["worst_max_val_err"] is not None
     )
 
-    mult_100_max = max(
+    mult_vals = [
         float(v["max_sigma_100pct_output_exact"] or 0.0)
         for v in summary["multiplicative"].values()
-    )
-    add_100_max = max(
+    ]
+    add_vals = [
         float(v["max_sigma_100pct_output_exact"] or 0.0)
         for v in summary["additive"].values()
-    )
+    ]
+    mult_min, mult_max = min(mult_vals), max(mult_vals)
+    add_min, add_max = min(add_vals), max(add_vals)
 
     width, height = 1060, 560
     title = (
-        f"Bounded Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives "
-        f"\u03c3 \u2264 {_fmt_sigma(mult_100_max)} Multiplicative Noise"
+        f"Bipolar Addressing Holds {_fmt_pct(low_prec_pct)} Exact in FP16/BF16 "
+        f"and Survives up to \u03c3 \u2264 {_fmt_sigma(mult_max)} Mult. Noise"
     )
     subtitle = (
         f"FP32 weight-noise sweep ({len(noise['noise_seeds'])} seeds/\u03c3, {total_cases} evaluations)  \u00b7  "
-        f"max 100%-exact contiguous prefix: additive \u03c3 \u2264 {_fmt_sigma(add_100_max)}, "
-        f"multiplicative \u03c3 \u2264 {_fmt_sigma(mult_100_max)}"
+        f"100%-exact prefix range: additive \u03c3 \u2264 {_fmt_sigma_range(add_min, add_max)}, "
+        f"multiplicative \u03c3 \u2264 {_fmt_sigma_range(mult_min, mult_max)}"
     )
 
     out = _svg_open(width, height, title)
@@ -443,12 +471,13 @@ def build_noise_chart(noise: dict[str, Any]) -> list[str]:
     out.append(f'  <text x="40" y="50" class="sans title">{escape(title)}</text>')
     out.append(f'  <text x="40" y="70" class="sans subtitle">{escape(subtitle)}</text>')
 
-    # Inline precision-sweep badge strip
+    # Inline precision-sweep badge strip (derived dynamically from JSON)
     prec_text = (
         f"PRECISION SWEEP (\u03c3 = 0, {total_cases} cases):  "
-        "FP64 100%  \u00b7  FP32 100%  \u00b7  BF16 (native attn) 100%  \u00b7  "
-        "FP16 (native attn) 100%"
-        + (f"  \u00b7  worst |val err| = {worst_val_err:.3f}" if all_native_exact else "")
+        f"FP64 {_fmt_pct(fp64_pct)}  \u00b7  FP32 {_fmt_pct(fp32_pct)}  \u00b7  "
+        f"BF16 (native attn) {_fmt_pct(bf16_pct)}  \u00b7  "
+        f"FP16 (native attn) {_fmt_pct(fp16_pct)}  \u00b7  "
+        f"worst |val err| = {worst_val_err:.3f}"
     )
     out.append(
         f'  <rect x="40" y="83" width="980" height="24" rx="3" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="0.9"/>'
@@ -631,7 +660,7 @@ def build_noise_chart(noise: dict[str, Any]) -> list[str]:
     )
     out.append(
         '  <text x="40" y="545" class="sans caption">'
-        'Note: Additive noise turns structural zero weights nonzero, coupling unrelated channels across R steps; '
+        'Note: Additive noise turns structural zero weights nonzero, likely coupling unrelated channels across R steps; '
         'multiplicative noise preserves zero sparsity and survives 2\u20135\u00d7 higher \u03c3.'
         '</text>'
     )
