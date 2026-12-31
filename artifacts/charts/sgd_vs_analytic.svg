@@ -107,5 +107,5 @@
   <rect x="632" y="416" width="32.9" height="19" rx="2" fill="#D94E2A"/>
   <text x="872" y="429" class="mono" font-size="10.5" font-weight="600" fill="#1E293B">14.1%</text>
   <text x="40" y="514" class="sans caption">Source: artifacts/sgd_vs_analytic.json  ·  RTX 5070 Ti (CUDA 12.8), seed=42, AdamW batch 128, randomized 7-bit IDs in [0, 128).</text>
-  <text x="40" y="532" class="sans caption">Note: From-scratch AdamW row omitted (diverged to MSE 0.670 > 0.352 zero-block floor). See README §4 for scope &amp; sequence-length caveats.</text>
+  <text x="40" y="532" class="sans caption">Note: From-scratch AdamW row omitted (diverged to MSE 0.670 > 0.352 zero-block floor). See docs/adamw_probe.md for scope &amp; sequence-length caveats.</text>
 </svg>

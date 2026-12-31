@@ -33,7 +33,7 @@
   <rect x="40" y="114" width="560" height="392" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <rect x="620" y="114" width="400" height="392" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="58" y="138" class="sans panel-title">A. Heterogeneous Throughput (N=64, R=16)</text>
-  <text x="58" y="154" class="sans panel-sub">Log-log circuits/sec vs distinct circuit batch size B — higher is better</text>
+  <text x="58" y="154" class="sans panel-sub">Log-log 16-tick passes/s vs batch size B (chunked 4×1024 at B=4,096)</text>
   <line x1="112.0" y1="456.0" x2="572.0" y2="456.0" stroke="#E2E8F0" stroke-width="0.9"/>
   <text x="104.0" y="459.5" text-anchor="end" class="mono tick">10^2</text>
   <line x1="112.0" y1="400.4" x2="572.0" y2="400.4" stroke="#E2E8F0" stroke-width="0.9"/>

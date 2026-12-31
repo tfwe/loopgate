@@ -57,7 +57,7 @@ CIRCUIT_SUBLABELS: dict[str, str] = {
     "adder_4bit": "N=29, d=9",
     "adder_8bit": "N=57, d=17",
     "alu_4bit": "N=70, d=11",
-    "circuit_128node": "N=128, d=13",
+    "circuit_128node": "N=128, d=10",
 }
 
 TIER_SPECS: tuple[tuple[str, str, str], ...] = (
@@ -740,7 +740,7 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
 
     # Panel A: Log-log throughput vs B (N=64, R=16)
     out.append('  <text x="58" y="138" class="sans panel-title">A. Heterogeneous Throughput (N=64, R=16)</text>')
-    out.append('  <text x="58" y="154" class="sans panel-sub">Log-log circuits/sec vs distinct circuit batch size B \u2014 higher is better</text>')
+    out.append('  <text x="58" y="154" class="sans panel-sub">Log-log 16-tick passes/s vs batch size B (chunked 4\u00d71024 at B=4,096)</text>')
 
     ax0, ax1 = 112.0, 572.0
     ay0, ay1 = 178.0, 456.0
@@ -1031,7 +1031,7 @@ def build_sgd_vs_analytic_chart(sgd: dict[str, Any]) -> list[str]:
     )
     out.append(
         '  <text x="40" y="532" class="sans caption">'
-        'Note: From-scratch AdamW row omitted (diverged to MSE 0.670 > 0.352 zero-block floor). See README §4 for scope &amp; sequence-length caveats.'
+        'Note: From-scratch AdamW row omitted (diverged to MSE 0.670 > 0.352 zero-block floor). See docs/adamw_probe.md for scope &amp; sequence-length caveats.'
         '</text>'
     )
     out.append("</svg>")
