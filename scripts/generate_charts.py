@@ -57,7 +57,7 @@ CIRCUIT_SUBLABELS: dict[str, str] = {
     "adder_4bit": "N=29, d=9",
     "adder_8bit": "N=57, d=17",
     "alu_4bit": "N=70, d=11",
-    "circuit_128node": "N=128, d=1",
+    "circuit_128node": "N=128, d=13",
 }
 
 TIER_SPECS: tuple[tuple[str, str, str], ...] = (
@@ -754,7 +754,8 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
     for r in rows_64_r16:
         b = int(r["batch_size"])
         all_cps.append(float(r["circuits_per_sec"]))
-        all_cps.append(b / (float(r["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) / 1000.0))
+        g_key = "torch_compile_cudagraph_tf32_chunk1024" if "torch_compile_cudagraph_tf32_chunk1024" in r["tiers"] else "torch_compile_cudagraph_tf32"
+        all_cps.append(b / (float(r["tiers"][g_key]["batch_latency_ms"]) / 1000.0))
         all_cps.append(b / (float(r["tiers"]["pytorch_eager_tf32"]["batch_latency_ms"]) / 1000.0))
     min_p = max(100.0, 10 ** math.floor(math.log10(min(all_cps))))
     max_p = 10 ** math.ceil(math.log10(max(all_cps) * 1.4))
@@ -795,7 +796,8 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
         pts: list[tuple[float, float, float]] = []
         for r in rows_64_r16:
             b = int(r["batch_size"])
-            ms = float(r["tiers"][tier_key]["batch_latency_ms"])
+            eff_key = "torch_compile_cudagraph_tf32_chunk1024" if (tier_key == "torch_compile_cudagraph_tf32" and "torch_compile_cudagraph_tf32_chunk1024" in r["tiers"]) else tier_key
+            ms = float(r["tiers"][eff_key]["batch_latency_ms"])
             cps = b / (ms / 1000.0)
             pts.append((map_bx(b), map_py(cps), cps))
         d_str = " ".join(f"{'M' if i == 0 else 'L'} {px:.1f} {py:.1f}" for i, (px, py, _) in enumerate(pts))
@@ -804,7 +806,7 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
             out.append(f'  <circle cx="{px:.1f}" cy="{py:.1f}" r="3.2" fill="{SURFACE}" stroke="{color}" stroke-width="1.9"/>')
         if tier_key == "triton_persistent":
             last_row = rows_64_r16[-1]
-            last_sp = float(last_row["speedup_triton_vs_cudagraph_tf32"])
+            last_sp = float(last_row.get("speedup_triton_vs_cudagraph_tf32_chunk1024", last_row["speedup_triton_vs_cudagraph_tf32"]))
             last_x, last_y, last_cps = pts[-1]
             out.append(
                 f'  <text x="{last_x - 4:.1f}" y="{last_y + 16:.1f}" text-anchor="end" class="mono val-accent">'
@@ -872,7 +874,7 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
             ("N=64", float(map_64[b]["per_circuit_us"]), VERMILION, float(map_64[b][k_sp])),
             ("N=128", float(map_128[b]["per_circuit_us"]), "#EA580C", float(map_128[b][k_sp])),
             ("Grp64", float(map_64[b]["tiers"][k_tier]["batch_latency_ms"]) * 1000.0 / b, TEAL, None),
-            ("Grp128", float(map_128[b]["tiers"][k_tier]["batch_latency_ms"]) * 1000.0 / b, "#475569", None),
+            ("Grp128", float(map_128[b]["tiers"][k_tier]["batch_latency_ms"]) * 1000.0 / b, "#0369A1", None),
         )
         start_y = cy - (len(bars) * bh + (len(bars) - 1) * bgap) / 2.0
         for bi, (blbl, us_val, color, sp_val) in enumerate(bars):

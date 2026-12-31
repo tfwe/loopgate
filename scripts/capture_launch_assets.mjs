@@ -440,7 +440,7 @@ async function captureVisualizerFrames(browser, port, framesDir, posterPath) {
         railBottom: bottom('.control-rail'),
       };
     });
-    if (bounds.bannerBottom > VIEW_H || bounds.inspectorBottom > VIEW_H) {
+    if (bounds.railBottom > VIEW_H || bounds.inspectorBottom > VIEW_H || bounds.stageBottom > VIEW_H) {
       throw new Error(`Layout overflows 1280x720 viewport: ${JSON.stringify(bounds)}`);
     }
     console.log(`Viewport check OK: ${JSON.stringify(bounds)}`);

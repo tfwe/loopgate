@@ -40,7 +40,7 @@ const CIRCUIT_TITLES = {
 };
 
 const CIRCUIT_SUBTITLES = {
-  rule110_24: 'Same frozen 33.4 KB weights. Click row 0 cells to flip initial seeds, scrub generations, or drag σ to melt the fractal.',
+  rule110_24: 'Same frozen 33.4 KB weights. Click row 0 cells to flip initial seeds, scrub generations, or drag σ to melt the spacetime diagram.',
   fibonacci_8bit: 'Clocked 8-bit adder + A/B DFF registers executing A←B, B←(A+B) mod 256 on the exact same unmodified transformer.',
   custom: 'Edit boolean or sequential equations below and compile straight into tokens for the same frozen 8,352-weight block.',
   adder_4bit: 'Hover or click any gate node to inspect its 7-bit bipolar address and live attention routing arcs.',
