@@ -143,16 +143,17 @@ def build_latency_chart(bench: dict[str, Any]) -> list[str]:
     gpu_short = str(hw["gpu_name"]).replace("NVIDIA GeForce ", "")
     cc = str(hw["compute_capability"])
 
-    max_vs_fp32 = max(float(r["speedup_triton_vs_cudagraph"]) for r in rows)
-    max_vs_tf32 = max(float(r["speedup_triton_vs_cudagraph_tf32"]) for r in rows)
+    settled_rows = [r for r in rows if int(r["num_steps"]) >= int(r["combinational_depth"])]
+    min_vs_tf32 = min(float(r["speedup_triton_vs_cudagraph_tf32"]) for r in settled_rows)
+    max_vs_tf32 = max(float(r["speedup_triton_vs_cudagraph_tf32"]) for r in settled_rows)
     has_tf32 = all("torch_compile_cudagraph_tf32" in r["tiers"] for r in rows)
     if not has_tf32:
         raise ValueError("benchmark_results.json is missing torch_compile_cudagraph_tf32 tier")
 
     width, height = 1060, 565
     title = (
-        f"Single-Launch Persistent Triton Beats CUDA Graphs by up to {max_vs_fp32:.1f}\u00d7"
-        f" ({max_vs_tf32:.2f}\u00d7 vs TF32)"
+        f"Single-Launch Persistent Triton: {min_vs_tf32:.1f}\u00d7\u2013{max_vs_tf32:.1f}\u00d7 Faster "
+        f"Than TF32 CUDA Graphs (B=1)"
     )
     subtitle = (
         f"{gpu_short} ({cc}, {sm_count} SMs)  \u00b7  {params:,} params ({params * 4 / 1024:.1f} KiB FP32)"
@@ -462,7 +463,7 @@ def build_noise_chart(noise: dict[str, Any]) -> list[str]:
     width, height = 1060, 560
     title = (
         f"Bipolar Addressing Holds {_fmt_pct(low_prec_pct)} Exact in FP16/BF16 "
-        f"and Survives up to \u03c3 \u2264 {_fmt_sigma(mult_max)} Mult. Noise"
+        f"(\u03c3 \u2264 {_fmt_sigma(add_min)} Add / {_fmt_sigma(mult_max)} Mult)"
     )
     subtitle = (
         f"FP32 weight-noise sweep ({len(noise['noise_seeds'])} seeds/\u03c3, {total_cases} evaluations)  \u00b7  "
@@ -825,7 +826,7 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
 
     # Panel B: Effective latency per circuit (us/circuit) for N=64 and N=128 at selected B
     out.append('  <text x="638" y="138" class="sans panel-title">B. Amortized Latency (\u00b5s / circuit)</text>')
-    out.append('  <text x="638" y="154" class="sans panel-sub">Persistent Triton (1 launch) vs TF32 CUDA Graphs at R=16</text>')
+    out.append('  <text x="638" y="154" class="sans panel-sub">Persistent Triton vs TF32 CUDA Graphs (chunked 4\u00d71024 at B=4,096)</text>')
 
     target_bs = (1, 70, 1024, 4096)
     map_64 = {int(r["batch_size"]): r for r in rows_64_r16}
@@ -865,11 +866,13 @@ def build_batch_throughput_chart(batch_bench: dict[str, Any]) -> list[str]:
             out.append(f'  <line x1="638" y1="{gy:.1f}" x2="1002" y2="{gy:.1f}" stroke="{GRID}" stroke-width="0.8"/>')
         out.append(f'  <text x="680" y="{cy + 4:.1f}" text-anchor="end" class="mono label">B={b:,}</text>')
 
+        k_tier = "torch_compile_cudagraph_tf32_chunk1024" if "torch_compile_cudagraph_tf32_chunk1024" in map_64[b]["tiers"] else "torch_compile_cudagraph_tf32"
+        k_sp = "speedup_triton_vs_cudagraph_tf32_chunk1024" if "speedup_triton_vs_cudagraph_tf32_chunk1024" in map_64[b] else "speedup_triton_vs_cudagraph_tf32"
         bars = (
-            ("N=64", float(map_64[b]["per_circuit_us"]), VERMILION, float(map_64[b]["speedup_triton_vs_cudagraph_tf32"])),
-            ("N=128", float(map_128[b]["per_circuit_us"]), "#EA580C", float(map_128[b]["speedup_triton_vs_cudagraph_tf32"])),
-            ("Grp64", float(map_64[b]["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) * 1000.0 / b, TEAL, None),
-            ("Grp128", float(map_128[b]["tiers"]["torch_compile_cudagraph_tf32"]["batch_latency_ms"]) * 1000.0 / b, "#475569", None),
+            ("N=64", float(map_64[b]["per_circuit_us"]), VERMILION, float(map_64[b][k_sp])),
+            ("N=128", float(map_128[b]["per_circuit_us"]), "#EA580C", float(map_128[b][k_sp])),
+            ("Grp64", float(map_64[b]["tiers"][k_tier]["batch_latency_ms"]) * 1000.0 / b, TEAL, None),
+            ("Grp128", float(map_128[b]["tiers"][k_tier]["batch_latency_ms"]) * 1000.0 / b, "#475569", None),
         )
         start_y = cy - (len(bars) * bh + (len(bars) - 1) * bgap) / 2.0
         for bi, (blbl, us_val, color, sp_val) in enumerate(bars):

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "timestamp_utc": "2026-12-30T01:41:11.332241+00:00",
+  "timestamp_utc": "2026-12-31T00:46:26.130540+00:00",
   "model_param_count": 8352,
   "hardware": {
     "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
@@ -48,10 +48,13 @@
       "total_active_nodes": 29,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 2.3228
+          "batch_latency_ms": 5.06717
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.44134
+          "batch_latency_ms": 0.44654
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.44654
         },
         "triton_persistent": {
           "batch_latency_ms": 0.0672,
@@ -61,8 +64,9 @@
       "per_circuit_us": 67.2,
       "circuits_per_sec": 14881.0,
       "gate_steps_per_sec": 6904762.2,
-      "speedup_triton_vs_eager_tf32": 34.565,
-      "speedup_triton_vs_cudagraph_tf32": 6.568,
+      "speedup_triton_vs_eager_tf32": 75.404,
+      "speedup_triton_vs_cudagraph_tf32": 6.645,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 6.645,
       "exact_circuits": 1,
       "val_max_abs_diff": 0.0
     },
@@ -74,21 +78,25 @@
       "total_active_nodes": 732,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 2.90659
+          "batch_latency_ms": 3.52653
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.49714
+          "batch_latency_ms": 0.4995
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.4995
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.06723,
+          "batch_latency_ms": 0.0672,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 4.202,
-      "circuits_per_sec": 237981.9,
-      "gate_steps_per_sec": 174202766.2,
-      "speedup_triton_vs_eager_tf32": 43.232,
-      "speedup_triton_vs_cudagraph_tf32": 7.394,
+      "per_circuit_us": 4.2,
+      "circuits_per_sec": 238095.2,
+      "gate_steps_per_sec": 174285720.5,
+      "speedup_triton_vs_eager_tf32": 52.478,
+      "speedup_triton_vs_cudagraph_tf32": 7.433,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 7.433,
       "exact_circuits": 16,
       "val_max_abs_diff": 1.788e-06
     },
@@ -100,21 +108,25 @@
       "total_active_nodes": 2935,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 2.14973
+          "batch_latency_ms": 2.41936
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.47774
+          "batch_latency_ms": 0.47728
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.47728
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.06925,
+          "batch_latency_ms": 0.06896,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 0.9893,
-      "circuits_per_sec": 1010859.5,
-      "gate_steps_per_sec": 678142345.7,
-      "speedup_triton_vs_eager_tf32": 31.044,
-      "speedup_triton_vs_cudagraph_tf32": 6.899,
+      "per_circuit_us": 0.9851,
+      "circuits_per_sec": 1015081.2,
+      "gate_steps_per_sec": 680974442.9,
+      "speedup_triton_vs_eager_tf32": 35.084,
+      "speedup_triton_vs_cudagraph_tf32": 6.921,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 6.921,
       "exact_circuits": 70,
       "val_max_abs_diff": 1.788e-06
     },
@@ -126,21 +138,25 @@
       "total_active_nodes": 10495,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 2.62642
+          "batch_latency_ms": 2.74598
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 1.06592
+          "batch_latency_ms": 1.06595
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 1.06595
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.21882,
+          "batch_latency_ms": 0.21866,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 0.8547,
-      "circuits_per_sec": 1169932.7,
-      "gate_steps_per_sec": 767402759.0,
-      "speedup_triton_vs_eager_tf32": 12.003,
-      "speedup_triton_vs_cudagraph_tf32": 4.871,
+      "per_circuit_us": 0.8541,
+      "circuits_per_sec": 1170788.8,
+      "gate_steps_per_sec": 767964278.7,
+      "speedup_triton_vs_eager_tf32": 12.558,
+      "speedup_triton_vs_cudagraph_tf32": 4.875,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 4.875,
       "exact_circuits": 256,
       "val_max_abs_diff": 1.907e-06
     },
@@ -152,21 +168,25 @@
       "total_active_nodes": 43075,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 6.37179
+          "batch_latency_ms": 6.50901
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 4.19715
+          "batch_latency_ms": 4.13325
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 4.13325
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.78506,
+          "batch_latency_ms": 0.78608,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 0.7667,
-      "circuits_per_sec": 1304365.6,
-      "gate_steps_per_sec": 877899161.8,
-      "speedup_triton_vs_eager_tf32": 8.116,
-      "speedup_triton_vs_cudagraph_tf32": 5.346,
+      "per_circuit_us": 0.7677,
+      "circuits_per_sec": 1302666.4,
+      "gate_steps_per_sec": 876755543.4,
+      "speedup_triton_vs_eager_tf32": 8.28,
+      "speedup_triton_vs_cudagraph_tf32": 5.258,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 5.258,
       "exact_circuits": 1024,
       "val_max_abs_diff": 1.907e-06
     },
@@ -178,21 +198,25 @@
       "total_active_nodes": 172070,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 38.75734
+          "batch_latency_ms": 39.59254
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 31.06288
+          "batch_latency_ms": 31.38405
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 17.38749
         },
         "triton_persistent": {
-          "batch_latency_ms": 3.37504,
+          "batch_latency_ms": 3.36166,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 0.824,
-      "circuits_per_sec": 1213615.3,
-      "gate_steps_per_sec": 815729607.0,
-      "speedup_triton_vs_eager_tf32": 11.484,
-      "speedup_triton_vs_cudagraph_tf32": 9.204,
+      "per_circuit_us": 0.8207,
+      "circuits_per_sec": 1218444.2,
+      "gate_steps_per_sec": 818975350.7,
+      "speedup_triton_vs_eager_tf32": 11.778,
+      "speedup_triton_vs_cudagraph_tf32": 9.336,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 5.172,
       "exact_circuits": 4096,
       "val_max_abs_diff": 1.907e-06
     },
@@ -204,10 +228,13 @@
       "total_active_nodes": 29,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 2.28653
+          "batch_latency_ms": 2.24173
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.53525
+          "batch_latency_ms": 0.53571
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.53571
         },
         "triton_persistent": {
           "batch_latency_ms": 0.14301,
@@ -217,8 +244,9 @@
       "per_circuit_us": 143.008,
       "circuits_per_sec": 6992.6,
       "gate_steps_per_sec": 3244573.9,
-      "speedup_triton_vs_eager_tf32": 15.989,
-      "speedup_triton_vs_cudagraph_tf32": 3.743,
+      "speedup_triton_vs_eager_tf32": 15.676,
+      "speedup_triton_vs_cudagraph_tf32": 3.746,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 3.746,
       "exact_circuits": 1,
       "val_max_abs_diff": 0.0
     },
@@ -230,21 +258,25 @@
       "total_active_nodes": 1269,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 2.33206
+          "batch_latency_ms": 2.4897
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.52453
+          "batch_latency_ms": 0.52374
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.52374
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.14502,
+          "batch_latency_ms": 0.1433,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 9.064,
-      "circuits_per_sec": 110326.6,
-      "gate_steps_per_sec": 140004411.5,
-      "speedup_triton_vs_eager_tf32": 16.081,
-      "speedup_triton_vs_cudagraph_tf32": 3.617,
+      "per_circuit_us": 8.956,
+      "circuits_per_sec": 111657.0,
+      "gate_steps_per_sec": 141692716.7,
+      "speedup_triton_vs_eager_tf32": 17.374,
+      "speedup_triton_vs_cudagraph_tf32": 3.655,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 3.655,
       "exact_circuits": 16,
       "val_max_abs_diff": 1.788e-06
     },
@@ -256,10 +288,13 @@
       "total_active_nodes": 6408,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 3.0969
+          "batch_latency_ms": 2.76773
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.90096
+          "batch_latency_ms": 0.90029
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.90029
         },
         "triton_persistent": {
           "batch_latency_ms": 0.1471,
@@ -269,8 +304,9 @@
       "per_circuit_us": 2.1015,
       "circuits_per_sec": 475853.8,
       "gate_steps_per_sec": 696976312.2,
-      "speedup_triton_vs_eager_tf32": 21.052,
-      "speedup_triton_vs_cudagraph_tf32": 6.125,
+      "speedup_triton_vs_eager_tf32": 18.815,
+      "speedup_triton_vs_cudagraph_tf32": 6.12,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 6.12,
       "exact_circuits": 70,
       "val_max_abs_diff": 1.907e-06
     },
@@ -282,21 +318,25 @@
       "total_active_nodes": 22736,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 5.1776
+          "batch_latency_ms": 5.40717
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 2.74426
+          "batch_latency_ms": 2.70971
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 2.70971
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.57056,
+          "batch_latency_ms": 0.57098,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 2.2287,
-      "circuits_per_sec": 448682.0,
-      "gate_steps_per_sec": 637577141.3,
-      "speedup_triton_vs_eager_tf32": 9.075,
-      "speedup_triton_vs_cudagraph_tf32": 4.81,
+      "per_circuit_us": 2.2304,
+      "circuits_per_sec": 448355.1,
+      "gate_steps_per_sec": 637112572.1,
+      "speedup_triton_vs_eager_tf32": 9.47,
+      "speedup_triton_vs_cudagraph_tf32": 4.746,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 4.746,
       "exact_circuits": 256,
       "val_max_abs_diff": 1.907e-06
     },
@@ -308,21 +348,25 @@
       "total_active_nodes": 90675,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 27.90458
+          "batch_latency_ms": 27.19354
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 19.45478
+          "batch_latency_ms": 18.98742
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 18.98742
         },
         "triton_persistent": {
-          "batch_latency_ms": 2.33574,
+          "batch_latency_ms": 2.32741,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 2.281,
-      "circuits_per_sec": 438404.2,
-      "gate_steps_per_sec": 621129738.3,
-      "speedup_triton_vs_eager_tf32": 11.947,
-      "speedup_triton_vs_cudagraph_tf32": 8.329,
+      "per_circuit_us": 2.2729,
+      "circuits_per_sec": 439974.4,
+      "gate_steps_per_sec": 623354404.3,
+      "speedup_triton_vs_eager_tf32": 11.684,
+      "speedup_triton_vs_cudagraph_tf32": 8.158,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 8.158,
       "exact_circuits": 1024,
       "val_max_abs_diff": 1.907e-06
     },
@@ -334,21 +378,25 @@
       "total_active_nodes": 360765,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 123.3152
+          "batch_latency_ms": 122.86813
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 94.63573
+          "batch_latency_ms": 95.344
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 75.63643
         },
         "triton_persistent": {
-          "batch_latency_ms": 9.24509,
+          "batch_latency_ms": 9.20379,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 2.2571,
-      "circuits_per_sec": 443046.1,
-      "gate_steps_per_sec": 624357522.1,
-      "speedup_triton_vs_eager_tf32": 13.338,
-      "speedup_triton_vs_cudagraph_tf32": 10.236,
+      "per_circuit_us": 2.247,
+      "circuits_per_sec": 445034.0,
+      "gate_steps_per_sec": 627158886.3,
+      "speedup_triton_vs_eager_tf32": 13.35,
+      "speedup_triton_vs_cudagraph_tf32": 10.359,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 8.218,
       "exact_circuits": 4096,
       "val_max_abs_diff": 1.907e-06
     },
@@ -360,21 +408,25 @@
       "total_active_nodes": 29,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 4.55619
+          "batch_latency_ms": 4.43301
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.87958
+          "batch_latency_ms": 0.88374
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.88374
         },
         "triton_persistent": {
-          "batch_latency_ms": 0.12864,
+          "batch_latency_ms": 0.12736,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 128.64,
-      "circuits_per_sec": 7773.6,
-      "gate_steps_per_sec": 7213930.6,
-      "speedup_triton_vs_eager_tf32": 35.418,
-      "speedup_triton_vs_cudagraph_tf32": 6.838,
+      "per_circuit_us": 127.36,
+      "circuits_per_sec": 7851.8,
+      "gate_steps_per_sec": 7286432.1,
+      "speedup_triton_vs_eager_tf32": 34.807,
+      "speedup_triton_vs_cudagraph_tf32": 6.939,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 6.939,
       "exact_circuits": 1,
       "val_max_abs_diff": 0.0
     },
@@ -386,10 +438,13 @@
       "total_active_nodes": 2935,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 4.54742
+          "batch_latency_ms": 4.57181
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 0.95235
+          "batch_latency_ms": 0.95309
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 0.95309
         },
         "triton_persistent": {
           "batch_latency_ms": 0.13072,
@@ -399,8 +454,9 @@
       "per_circuit_us": 1.8674,
       "circuits_per_sec": 535495.7,
       "gate_steps_per_sec": 718482227.7,
-      "speedup_triton_vs_eager_tf32": 34.788,
-      "speedup_triton_vs_cudagraph_tf32": 7.285,
+      "speedup_triton_vs_eager_tf32": 34.974,
+      "speedup_triton_vs_cudagraph_tf32": 7.291,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 7.291,
       "exact_circuits": 70,
       "val_max_abs_diff": 3.695e-06
     },
@@ -412,21 +468,25 @@
       "total_active_nodes": 43075,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 13.4036
+          "batch_latency_ms": 12.83954
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 8.79357
+          "batch_latency_ms": 8.25514
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 8.25514
         },
         "triton_persistent": {
-          "batch_latency_ms": 1.55098,
+          "batch_latency_ms": 1.55038,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 1.5146,
-      "circuits_per_sec": 660229.4,
-      "gate_steps_per_sec": 888730687.2,
-      "speedup_triton_vs_eager_tf32": 8.642,
-      "speedup_triton_vs_cudagraph_tf32": 5.67,
+      "per_circuit_us": 1.514,
+      "circuits_per_sec": 660481.5,
+      "gate_steps_per_sec": 889070037.0,
+      "speedup_triton_vs_eager_tf32": 8.282,
+      "speedup_triton_vs_cudagraph_tf32": 5.325,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 5.325,
       "exact_circuits": 1024,
       "val_max_abs_diff": 3.815e-06
     },
@@ -438,21 +498,25 @@
       "total_active_nodes": 172070,
       "tiers": {
         "pytorch_eager_tf32": {
-          "batch_latency_ms": 80.05557
+          "batch_latency_ms": 79.2975
         },
         "torch_compile_cudagraph_tf32": {
-          "batch_latency_ms": 62.85254
+          "batch_latency_ms": 60.79129
+        },
+        "torch_compile_cudagraph_tf32_chunk1024": {
+          "batch_latency_ms": 34.38515
         },
         "triton_persistent": {
-          "batch_latency_ms": 6.89037,
+          "batch_latency_ms": 6.84397,
           "kernel_launches": 1
         }
       },
-      "per_circuit_us": 1.6822,
-      "circuits_per_sec": 594453.0,
-      "gate_steps_per_sec": 799121325.9,
-      "speedup_triton_vs_eager_tf32": 11.618,
-      "speedup_triton_vs_cudagraph_tf32": 9.122,
+      "per_circuit_us": 1.6709,
+      "circuits_per_sec": 598483.2,
+      "gate_steps_per_sec": 804539131.2,
+      "speedup_triton_vs_eager_tf32": 11.586,
+      "speedup_triton_vs_cudagraph_tf32": 8.882,
+      "speedup_triton_vs_cudagraph_tf32_chunk1024": 5.024,
       "exact_circuits": 4096,
       "val_max_abs_diff": 3.815e-06
     }

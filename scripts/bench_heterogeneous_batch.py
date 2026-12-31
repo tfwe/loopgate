@@ -359,7 +359,39 @@ def run_batch_benchmark(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
                 )
                 graph_ms = _measure_median_ms(graph.replay)
 
-                del graph, static_in, static_out, capture_stream, compiled_fn, eager_fn
+                del graph, static_in, static_out, capture_stream, compiled_fn
+
+                chunk_size_graph = 1024
+                if bsz > chunk_size_graph and bsz % chunk_size_graph == 0:
+                    torch._dynamo.reset()
+                    compiled_chunk_fn = torch.compile(_make_batched_eager_runner(w_gpu, num_steps), mode="default")
+                    for _ in range(3):
+                        _ = compiled_chunk_fn(h0[:chunk_size_graph])
+                    torch.cuda.synchronize()
+                    static_in_c = h0.clone()
+                    static_out_c = torch.empty_like(h0)
+                    c_stream = torch.cuda.Stream(device=device)
+                    c_stream.wait_stream(torch.cuda.current_stream(device=device))
+                    with torch.cuda.stream(c_stream):
+                        for _ in range(2):
+                            for start in range(0, bsz, chunk_size_graph):
+                                static_out_c[start : start + chunk_size_graph].copy_(compiled_chunk_fn(static_in_c[start : start + chunk_size_graph]))
+                    torch.cuda.current_stream(device=device).wait_stream(c_stream)
+                    torch.cuda.synchronize()
+                    c_graph = torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(c_graph):
+                        for start in range(0, bsz, chunk_size_graph):
+                            static_out_c[start : start + chunk_size_graph].copy_(compiled_chunk_fn(static_in_c[start : start + chunk_size_graph]))
+                    torch.cuda.synchronize()
+                    c_graph.replay()
+                    torch.cuda.synchronize()
+                    _verify_batch_parity(static_out_c, ref, subset, num_steps, tier=f"graph_tf32_chunk1024/N={pad_to}/R={num_steps}/B={bsz}")
+                    graph_chunked_ms = _measure_median_ms(c_graph.replay)
+                    del c_graph, static_in_c, static_out_c, c_stream, compiled_chunk_fn
+                else:
+                    graph_chunked_ms = graph_ms
+
+                del eager_fn
 
             # Tier 3: Persistent single-launch Triton kernel grid=(B,)
             triton_out = torch.empty_like(h0)
@@ -388,6 +420,7 @@ def run_batch_benchmark(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
             gate_steps_per_sec = (total_active_nodes * num_steps) / (triton_ms / 1000.0)
             speedup_vs_eager = eager_ms / triton_ms
             speedup_vs_graph = graph_ms / triton_ms
+            speedup_vs_graph_chunked = graph_chunked_ms / triton_ms
 
             print(
                 f"{pad_to:4d} {num_steps:3d} {bsz:5d} | "
@@ -406,6 +439,7 @@ def run_batch_benchmark(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
                     "tiers": {
                         "pytorch_eager_tf32": {"batch_latency_ms": round(eager_ms, 5)},
                         "torch_compile_cudagraph_tf32": {"batch_latency_ms": round(graph_ms, 5)},
+                        "torch_compile_cudagraph_tf32_chunk1024": {"batch_latency_ms": round(graph_chunked_ms, 5)},
                         "triton_persistent": {
                             "batch_latency_ms": round(triton_ms, 5),
                             "kernel_launches": launches,
@@ -416,6 +450,7 @@ def run_batch_benchmark(output_path: Path = OUTPUT_PATH) -> dict[str, Any]:
                     "gate_steps_per_sec": round(gate_steps_per_sec, 1),
                     "speedup_triton_vs_eager_tf32": round(speedup_vs_eager, 3),
                     "speedup_triton_vs_cudagraph_tf32": round(speedup_vs_graph, 3),
+                    "speedup_triton_vs_cudagraph_tf32_chunk1024": round(speedup_vs_graph_chunked, 3),
                     "exact_circuits": exact_circuits,
                     "val_max_abs_diff": float(f"{val_max_abs_diff:.3e}"),
                 }
