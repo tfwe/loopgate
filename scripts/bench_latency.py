@@ -51,7 +51,7 @@ from src.triton_persistent import (
 )
 from src.write_weights import DEFAULT_ARTIFACTS_DIR, build_weights
 
-LOOP_COUNTS: tuple[int, ...] = (16, 64, 128)
+LOOP_COUNTS: tuple[int, ...] = (16, 32, 64, 128)
 OUTPUT_PATH: Path = DEFAULT_ARTIFACTS_DIR / "benchmark_results.json"
 
 

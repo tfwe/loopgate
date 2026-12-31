@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 560" width="1060" height="560" role="img" aria-label="Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives up to σ ≤ 0.005 Mult. Noise">
-  <title>Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives up to σ ≤ 0.005 Mult. Noise</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 560" width="1060" height="560" role="img" aria-label="Bipolar Addressing Holds 100% Exact in FP16/BF16 (σ ≤ 0.001 Add / 0.005 Mult)">
+  <title>Bipolar Addressing Holds 100% Exact in FP16/BF16 (σ ≤ 0.001 Add / 0.005 Mult)</title>
   <style>
     .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
     .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
@@ -19,7 +19,7 @@
   </style>
   <rect x="0" y="0" width="1060" height="560" fill="#FAF9F6"/>
   <rect x="40" y="22" width="36" height="3" fill="#0F766E"/>
-  <text x="40" y="50" class="sans title">Bipolar Addressing Holds 100% Exact in FP16/BF16 and Survives up to σ ≤ 0.005 Mult. Noise</text>
+  <text x="40" y="50" class="sans title">Bipolar Addressing Holds 100% Exact in FP16/BF16 (σ ≤ 0.001 Add / 0.005 Mult)</text>
   <text x="40" y="70" class="sans subtitle">FP32 weight-noise sweep (5 seeds/σ, 224 evaluations)  ·  100%-exact prefix range: additive σ ≤ 0.001–0.002, multiplicative σ ≤ 0.002–0.005</text>
   <rect x="40" y="83" width="980" height="24" rx="3" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="0.9"/>
   <text x="530" y="99" text-anchor="middle" class="mono" font-size="10.2" font-weight="600" fill="#0F766E">PRECISION SWEEP (σ = 0, 224 cases):  FP64 100%  ·  FP32 100%  ·  BF16 (native attn) 100%  ·  FP16 (native attn) 100%  ·  worst |val err| = 0.000</text>
