@@ -4,17 +4,17 @@
 
 **[Try the live browser demo & Weight-Space Ablation Lab → `carloflores.com/loopgate`](https://carloflores.com/loopgate/)** · **[Jump straight into live `XOR → OR` surgical ablation (`-10` weights) → `#circuit=rule110_24&ablate=gate_XOR_and`](https://carloflores.com/loopgate/#circuit=rule110_24&ablate=gate_XOR_and)**
 
-![loopgate 15-second live visualizer demo: Rule 110 fractal, live surgical weight-space ablation (XOR to OR and scratch explosion), 8-bit Fibonacci state machine, and custom logic DSL compiler](artifacts/demo/loopgate_demo.gif)
+![loopgate 15-second live visualizer demo: Rule 110 spacetime diagram, live surgical weight-space ablation (XOR to OR and scratch explosion), 8-bit Fibonacci state machine, and custom logic DSL compiler](artifacts/demo/loopgate_demo.gif)
 
 *15-second capture of the zero-backend visualizer (`web/`, pure-FP32 WebGPU + JS fallback) running on the exact same frozen 33.4 KB weights: **0–4s** 24-cell periodic Rule 110 (`120` nodes) evolving `g0 → g28` on all `146` looped-block weights; **4–8s** live surgical ablation via the 60s Tour — muting `XOR_and` (`-10` weights, degrading `XOR → OR` live with `40 / 120` mismatches), muting `wipe_scratch_a` (`-4` weights, causing residual scratch explosion), and restoring `146 / 146` weights; **8–11.5s** externally clocked 8-bit Fibonacci machine counting `0 → 233`; **11.5–15s** live Custom DSL compiling a 2-bit multiplier (`3 × 3 = 9`) with Head 0 / Head 1 attention arcs.*
 
 | Metric | Measured Value | Verification Source |
 | :--- | :--- | :--- |
 | **Total parameters** | `8,352` (`33,408` B = `32.6` KiB FP32, zeros included) | [`artifacts/model_meta.json`](artifacts/model_meta.json) |
-| **Nonzero parameters** | `146` in the looped block (`97.17%` sparse of `5,152`) · `226` / `8,352` total incl. `80` identity I/O (`97.29%` sparse) | [`artifacts/weights.bin`](artifacts/weights.bin) |
-| **Heterogeneous batch throughput (`N=64, R=16`)** | **`1.30M circuits/s`** peak at `B=1,024` (`0.77 µs/circ`, `5.26×` vs TF32 CUDA Graphs); **`4,096` distinct circuits in `3.36 ms`** (**`5.17×`** vs chunked `4×1024` TF32 CUDA Graphs, `9.34×` unchunked, **1 launch**) | [`artifacts/batch_benchmark_results.json`](artifacts/batch_benchmark_results.json) |
-| **Heterogeneous batch throughput (`N=128, R=16`)** | **`4,096` distinct circuits in `9.20 ms`** (`2.25 µs/circ`, **`8.22×`** vs chunked `4×1024` TF32 CUDA Graphs, `10.36×` unchunked, **1 launch**) | [`artifacts/batch_benchmark_results.json`](artifacts/batch_benchmark_results.json) |
-| **Single-circuit latency (`B=1`, settled)** | **`3.26×–11.04×`** vs TF32 CUDA Graphs (`adder_4bit`: `0.049 ms` at `R=16` / `9.42×`, `0.178 ms` at `R=64` / `11.04×`) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
+| **Nonzero parameters** | `146` in the looped block (`124` weights + `22` biases; `97.17%` sparse of `5,152`) · `226` / `8,352` total incl. `80` identity I/O (`97.29%` sparse) | [`artifacts/weights.bin`](artifacts/weights.bin) |
+| **Heterogeneous batch throughput (`N=64, R=16`)** | **`1.30M` 16-tick passes/s** peak at `B=1,024` (`0.77 µs/pass`, `5.26×` vs TF32 CUDA Graphs); **`4,096` distinct circuits in `3.36 ms`** (**`5.17×`** vs chunked `4×1024` TF32 CUDA Graphs, **1 launch**; `R=32` settled: `598k/s`, `5.02×`) | [`artifacts/batch_benchmark_results.json`](artifacts/batch_benchmark_results.json) |
+| **Heterogeneous batch throughput (`N=128, R=16`)** | **`4,096` distinct circuits in `9.20 ms`** (`2.25 µs/pass`, **`8.22×`** vs chunked `4×1024` TF32 CUDA Graphs, **1 launch**) | [`artifacts/batch_benchmark_results.json`](artifacts/batch_benchmark_results.json) |
+| **Single-circuit latency (`B=1`, settled)** | **`3.24×–11.06×`** vs TF32 CUDA Graphs (`adder_4bit`: `0.049 ms` at `R=16` / `9.37×`, `0.178 ms` at `R=64` / `11.06×`, `0.350 ms` at `R=128` / `11.03×`) | [`artifacts/benchmark_results.json`](artifacts/benchmark_results.json) |
 | **PyTorch native FP16 / BF16 exactness** | **100.00%** output & all-node exact across `224` cases (`0.00e+00` worst `CH_VAL` error) | [`artifacts/noise_sweep.json`](artifacts/noise_sweep.json) |
 | **Weight-noise survival (100% prefix)** | Additive `σ ≤ 0.001–0.002` · Multiplicative `σ ≤ 0.002–0.005` (`5` seeds/`σ`) | [`artifacts/noise_sweep.json`](artifacts/noise_sweep.json) |
 | **Runner purity** | Zero circuit/logic/norm imports or terms in [`src/runner.py`](src/runner.py) | AST check in `tests/test_runner_generic.py` |
@@ -27,9 +27,9 @@ This is a **systems and numerical-engineering showcase**, not a claim about how 
 
 - **Constant-attention property:** Because `Q` and `K` read only static address channels (`fanin_a`, `fanin_b`, `self_id`) that are never modified inside the loop, the attention pattern is identical across all `R` ticks — a fixed pointer gather followed by ReLU threshold logic. Neither the persistent Triton kernel nor the PyTorch baselines cache `QK^T` across steps because `src/runner.py` is kept strictly generic.
 
-- **Relation to prior work:** [Dehghani et al. (2018), *Universal Transformers*](https://arxiv.org/abs/1807.03819) introduced weight-tied looped transformers; [Pérez et al. (2021), *Attention is Turing Complete*](https://jmlr.org/papers/v22/20-302.html) builds a hard-attention, unbounded-precision encoder-decoder per Turing machine (universality via a universal machine); [Giannou et al. (2023), *Looped Transformers as Programmable Computers*](https://arxiv.org/abs/2301.13196) constructs a fixed-weight looped transformer executing sequential `SUBLEQ`-style (`FLEQ`) programs in input tokens; [Weiss et al. (2021)](https://arxiv.org/abs/2106.06981) introduced the RASP language, while [Tracr (Lindner et al., 2023)](https://arxiv.org/abs/2301.05062) and [ALTA (Shaw et al., 2024)](https://arxiv.org/abs/2410.18077) compile programs into *per-program* weights (with ALTA adding loops in Universal Transformers); [Merrill & Sabharwal (2023)](https://arxiv.org/abs/2210.02671) characterize finite/log-precision expressivity bounds; [Fan et al. (2024)](https://arxiv.org/abs/2409.15647) train looped transformers for length generalization by supervising the output at varied loop counts without intermediate-step supervision; [Percepta (March 2026)](https://percepta.ai/blog/can-llms-be-computers) ([`transformer-vm`](https://github.com/Percepta-Core/transformer-vm)) analytically compiles a WebAssembly VM into transformer weights; and [Loom (2026)](https://arxiv.org/html/2604.08816v1) builds a full program-independent fixed-weight neural computer architecture with in-browser and FPGA execution. `loopgate` occupies a narrower, complementary niche: **(1)** a tiny, fully inspectable **146-weight parallel netlist interpreter** where all `≤ 128` nodes evaluate simultaneously per tick, **(2)** **bounded-logit (`max |logit| = 70`) exact native FP16/BF16 execution** without `float64` or hard-attention assumptions, and **(3)** **single-launch persistent Triton** heterogeneous multi-circuit batching paired with an interactive WebGPU surgical-ablation lab.
+- **Relation to prior work:** [Dehghani et al. (2018), *Universal Transformers*](https://arxiv.org/abs/1807.03819) introduced weight-tied looped transformers; [Pérez et al. (2021), *Attention is Turing-Complete*](https://jmlr.org/papers/v22/20-302.html) builds a hard-attention, unbounded-precision encoder-decoder per Turing machine (universality via a universal machine); [Giannou et al. (2023), *Looped Transformers as Programmable Computers*](https://arxiv.org/abs/2301.13196) constructs a fixed-weight looped transformer executing sequential `SUBLEQ`-style (`FLEQ`) programs in input tokens; [Weiss et al. (2021)](https://arxiv.org/abs/2106.06981) introduced the RASP language, while [Tracr (Lindner et al., 2023)](https://arxiv.org/abs/2301.05062) and [ALTA (Shaw et al., 2024)](https://arxiv.org/abs/2410.18077) compile programs into *per-program* weights (with ALTA adding loops in Universal Transformers); [Merrill & Sabharwal (2023)](https://arxiv.org/abs/2210.02671) characterize log-precision (and discuss finite-precision) expressivity bounds; [Fan et al. (2024)](https://arxiv.org/abs/2409.15647) train looped transformers for length generalization by supervising the output at varied loop counts without intermediate-step supervision; [Percepta (March 2026)](https://percepta.ai/blog/can-llms-be-computers) ([`transformer-vm`](https://github.com/Percepta-Core/transformer-vm)) analytically compiles a WebAssembly VM into transformer weights; and [Loom (2026)](https://arxiv.org/abs/2604.08816) builds a full program-independent fixed-weight neural computer architecture with in-browser and FPGA execution. `loopgate` occupies a narrower, complementary niche: **(1)** a tiny, fully inspectable **146-weight parallel netlist interpreter** where all `≤ 128` nodes evaluate simultaneously per tick, **(2)** **bounded-logit (`max |logit| = 70`) exact native FP16/BF16 execution** without `float64` or hard-attention assumptions, and **(3)** **single-launch persistent Triton** heterogeneous multi-circuit batching paired with an interactive WebGPU surgical-ablation lab.
 - **Explicit numerical trade-off:** Avoiding `float64` and extreme attention temperatures is not free — `loopgate` buys bounded `max |logit| = 70` (with 1-bit Hamming separation giving a `20.0` logit margin and `≤ 127 · e⁻²⁰ ≈ 2.6 × 10⁻⁷` FP32/BF16 softmax leakage, snapped back to exact `{0, 1}` on every tick by the `τ(z)` deadband; in FP16, `e⁻²⁰ ≈ 2.06 × 10⁻⁹` also underflows below FP16's smallest subnormal `5.96 × 10⁻⁸` to `0`) by fixing a 7-bit bipolar address space (`N ≤ 128` nodes).
-- **Concrete engineering contributions:** (1) An explicit, inspectable **146-weight netlist interpreter** ([`src/write_weights.py`](src/write_weights.py)) in standard attention + ReLU, (2) bounded 7-bit bipolar addressing + `τ(z)` deadband snapping for exact native FP16/BF16 across all `224` tested cases, (3) a single-launch persistent Triton kernel on consumer Blackwell (`sm_120`) hitting `1.30M` distinct circuits/sec at `N=64, B=1,024` (`5.26×` vs TF32 CUDA Graphs), `5.17×` (`N=64`) and `8.22×` (`N=128`) vs chunked `4×1024` TF32 CUDA Graphs at `B=4,096`, and `3.26×–11.04×` at `B=1` across settled circuits, and (4) a live zero-backend WebGPU fractal, custom-logic compiler, and **surgical weight-ablation lab**.
+- **Concrete engineering contributions:** (1) An explicit, inspectable **146-weight netlist interpreter** ([`src/write_weights.py`](src/write_weights.py)) in standard attention + ReLU, (2) bounded 7-bit bipolar addressing + `τ(z)` deadband snapping for exact native FP16/BF16 across all `224` tested cases, (3) a single-launch persistent Triton kernel on consumer Blackwell (`sm_120`) hitting `1.30M` distinct circuits/sec at `N=64, B=1,024` (`5.26×` vs TF32 CUDA Graphs), `5.17×` (`N=64`) and `8.22×` (`N=128`) vs chunked `4×1024` TF32 CUDA Graphs at `B=4,096`, and `3.24×–11.06×` at `B=1` across settled circuits, and (4) a live zero-backend WebGPU spacetime visualizer, custom-logic compiler, and **surgical weight-ablation lab**.
 - **Speedup scope:** GPU latency and throughput comparisons measure **execution tiers of the same looped transformer**. A direct gate simulator in plain Python is much faster (`~11 µs` for `adder_4bit` on CPU vs. `49 µs` for the Triton transformer on RTX 5070 Ti); the point here is the construction and on-chip persistent kernel.
 ---
 
@@ -82,7 +82,7 @@ Let `τ(z) = ReLU(z) - ReLU(z - 1)` denote the two-neuron saturated step ramp (`
 ### Live Surgical Ablation (Try It in the Browser)
 
 Open the **Weight-Space ISA & Ablation** panel in the [live visualizer](https://carloflores.com/loopgate/) to mute any of these 16 primitives on the fly (running on both WebGPU and pure-JS) and observe its exact mechanistic failure mode:
-- **Mute `gate_XOR_and` (`n 22..23`):** Every `XOR` gate immediately degrades into an `OR` gate (`1 ⊕ 1 = 1`), warping the Rule 110 fractal and corrupting Fibonacci/Adder sum bits.
+- **Mute `gate_XOR_and` (`n 22..23`):** Every `XOR` gate immediately degrades into an `OR` gate (`1 ⊕ 1 = 1`), warping the Rule 110 spacetime diagram and corrupting Fibonacci/Adder sum bits.
 - **Mute `wipe_scratch_a` (`n 0..1`):** Residual `scratch_a` accumulates across loop ticks instead of resetting to `0` (`Max |scratch|` climbs past `1.0` and saturates downstream gates).
 - **Mute `gate_DFF_hold` (`n 24..25`):** Clocked flip-flops lose their latched bit whenever `clk = 0`, collapsing the 8-bit Fibonacci machine and Rule 110 state to `0`.
 
@@ -90,7 +90,7 @@ Open the **Weight-Space ISA & Ablation** panel in the [live visualizer](https://
 
 ## 2. Execution-Tier Latency Ladder (`B=1`, RTX 5070 Ti `sm_120`)
 
-![Single-Launch Persistent Triton: 3.3x to 11.0x Faster Than TF32 CUDA Graphs (B=1)](artifacts/charts/latency_ladder.svg)
+![Single-Launch Persistent Triton: 3.2x to 11.1x Faster Than TF32 CUDA Graphs (B=1)](artifacts/charts/latency_ladder.svg)
 
 Measured with pre-resident CUDA tensors on **NVIDIA GeForce RTX 5070 Ti** (`sm_120`, 70 SMs, 16,302.6 MiB, PyTorch `2.9.0+cu128`, Triton `3.5.0`, CUDA `12.8`). All timings are `triton.testing.do_bench` medians (`warmup=50 ms`, `rep=200 ms`, `batch_size=1`), excluding compile and host-to-device copy overhead. `torch._dynamo.reset()` runs per `(circuit, R)` to avoid cache-limit fallbacks.
 
@@ -98,18 +98,18 @@ Because the persistent Triton kernel uses TF32 matmuls (`tf32x3` on `W2` and opt
 
 | Circuit | `N` | Depth | `R` | Eager (FP32) | `torch.compile` (FP32) | CUDA Graphs (FP32) | CUDA Graphs (TF32) | Persistent Triton (1 launch) | vs GrpFP32 | vs GrpTF32 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `adder_4bit` | 29 | 9 | 16 | 2.3624 ms | 2.5689 ms | 0.4986 ms | 0.4595 ms | **0.0488 ms** | 10.22× | **9.42×** |
-| `adder_4bit` | 29 | 9 | 64 | 8.9268 ms | 8.9040 ms | 2.0951 ms | 1.9619 ms | **0.1778 ms** | 11.78× | **11.04×** |
-| `adder_4bit` | 29 | 9 | 128 | 19.2148 ms | 19.7379 ms | 4.2134 ms | 3.8605 ms | **0.3499 ms** | 12.04× | **11.03×** |
-| `adder_8bit` | 57 | 17 | 32 | 4.7637 ms | 4.1597 ms | 1.0584 ms | 0.9488 ms | **0.1287 ms** | 8.23× | **7.37×** |
-| `adder_8bit` | 57 | 17 | 64 | 9.0453 ms | 8.6754 ms | 2.2412 ms | 1.9023 ms | **0.2498 ms** | 8.97× | **7.62×** |
-| `adder_8bit` | 57 | 17 | 128 | 19.9316 ms | 18.1951 ms | 4.5801 ms | 4.0629 ms | **0.4952 ms** | 9.25× | **8.20×** |
-| `alu_4bit` | 70 | 11 | 16 | 2.2700 ms | 2.0347 ms | 0.5390 ms | 0.4770 ms | **0.1409 ms** | 3.82× | **3.38×** |
-| `alu_4bit` | 70 | 11 | 64 | 8.8801 ms | 8.5922 ms | 2.2597 ms | 1.8891 ms | **0.5424 ms** | 4.17× | **3.48×** |
-| `alu_4bit` | 70 | 11 | 128 | 19.4369 ms | 21.6405 ms | 4.5566 ms | 4.1807 ms | **1.0792 ms** | 4.22× | **3.87×** |
-| `circuit_128node` | 128 | 1 | 16 | 2.0423 ms | 2.0483 ms | 0.5594 ms | 0.4657 ms | **0.1430 ms** | 3.91× | **3.26×** |
-| `circuit_128node` | 128 | 1 | 64 | 9.7732 ms | 8.4462 ms | 2.4351 ms | 1.8475 ms | **0.5525 ms** | 4.41× | **3.34×** |
-| `circuit_128node` | 128 | 1 | 128 | 18.6194 ms | 17.8716 ms | 4.9482 ms | 4.1107 ms | **1.0988 ms** | 4.50× | **3.74×** |
+| `adder_4bit` | 29 | 9 | 16 | 2.3123 ms | 2.5004 ms | 0.4968 ms | 0.4567 ms | **0.0488 ms** | 10.19× | **9.37×** |
+| `adder_4bit` | 29 | 9 | 64 | 8.6902 ms | 8.9558 ms | 2.0848 ms | 1.9663 ms | **0.1778 ms** | 11.72× | **11.06×** |
+| `adder_4bit` | 29 | 9 | 128 | 18.7097 ms | 20.4385 ms | 4.2920 ms | 3.8595 ms | **0.3498 ms** | 12.27× | **11.03×** |
+| `adder_8bit` | 57 | 17 | 32 | 4.6075 ms | 4.3799 ms | 1.0518 ms | 0.9421 ms | **0.1286 ms** | 8.18× | **7.32×** |
+| `adder_8bit` | 57 | 17 | 64 | 8.6589 ms | 8.7543 ms | 2.1053 ms | 1.8734 ms | **0.2496 ms** | 8.44× | **7.51×** |
+| `adder_8bit` | 57 | 17 | 128 | 19.7105 ms | 22.8629 ms | 4.5084 ms | 4.0235 ms | **0.4952 ms** | 9.10× | **8.12×** |
+| `alu_4bit` | 70 | 11 | 16 | 2.4246 ms | 2.1366 ms | 0.5372 ms | 0.4733 ms | **0.1409 ms** | 3.81× | **3.36×** |
+| `alu_4bit` | 70 | 11 | 64 | 9.1449 ms | 8.3053 ms | 2.2673 ms | 2.1136 ms | **0.5425 ms** | 4.18× | **3.90×** |
+| `alu_4bit` | 70 | 11 | 128 | 20.8918 ms | 20.0400 ms | 4.6009 ms | 4.2355 ms | **1.0815 ms** | 4.25× | **3.92×** |
+| `circuit_128node` | 128 | 10 | 16 | 2.1504 ms | 2.0910 ms | 0.5565 ms | 0.4636 ms | **0.1430 ms** | 3.89× | **3.24×** |
+| `circuit_128node` | 128 | 10 | 64 | 10.1739 ms | 8.4294 ms | 2.2221 ms | 1.9715 ms | **0.5516 ms** | 4.03× | **3.57×** |
+| `circuit_128node` | 128 | 10 | 128 | 18.0017 ms | 22.2090 ms | 4.8041 ms | 3.9943 ms | **1.0974 ms** | 4.38× | **3.64×** |
 
 *(All rows above are fully settled: `R ≥ depth`. Full 16-row dataset including `R=32` for all circuits is in `artifacts/benchmark_results.json`.)*
 

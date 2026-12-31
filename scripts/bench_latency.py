@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import random
 from typing import Any
 
 import numpy as np
@@ -60,12 +61,13 @@ def _int_to_bits(val: int, width: int) -> list[int]:
 
 
 def _make_128_node_circuit() -> Circuit:
-    """Construct a deterministic 128-node circuit exercising all 7-bit addresses."""
+    """Construct a deterministic, non-degenerate 128-node DAG exercising all 7-bit addresses."""
     b = CircuitBuilder()
+    rng = random.Random(128)
     ids = [b.add_input(f"i{k}") for k in range(8)]
     for k in range(8, MAX_NODES):
-        fa = (k * 7 + 3) % k
-        fb = (k * 13 + 5) % k
+        fa = rng.randrange(k)
+        fb = rng.randrange(k)
         op = k % 6
         if op == 0:
             nid = b.add_not(fa, name=f"g{k}")
